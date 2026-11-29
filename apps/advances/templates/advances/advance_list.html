@@ -32,6 +32,7 @@
                 <th class="text-left">المبلغ</th>
                 <th class="text-left">المتبقي</th>
                 <th>الحالة</th>
+                <th>أدخله</th>
             </tr>
         </thead>
         <tbody>
@@ -58,10 +59,11 @@
                     <span class="badge badge-cancelled">ملغي</span>
                     {% endif %}
                 </td>
+                <td class="text-xs text-gray-600 whitespace-nowrap">{{ advance.created_by.get_full_name|default:"—" }}</td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7" class="text-center py-8 text-gray-500">لا يوجد سلف</td>
+                <td colspan="8" class="text-center py-8 text-gray-500">لا يوجد سلف</td>
             </tr>
             {% endfor %}
         </tbody>

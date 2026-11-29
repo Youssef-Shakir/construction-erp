@@ -10,7 +10,7 @@
     <div class="box-title">المشروع</div>
     <strong>{{ project.name }}</strong>
     <table class="kv">
-      <tr><td class="k">العميل</td><td>{{ project.customer.name }}</td></tr>
+      <tr><td class="k">العميل</td><td>{{ project.customer.name|default:"—" }}</td></tr>
       <tr><td class="k">الحالة</td><td>{{ project.get_status_display }}</td></tr>
     </table>
   </td>

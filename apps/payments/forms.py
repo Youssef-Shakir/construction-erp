@@ -1,10 +1,12 @@
 """
 Forms for payments app.
 """
+from decimal import Decimal
+
 from django import forms
-from .models import Payment, PaymentAllocation
+from .models import CASH_BANK_CODES, OwnerFunding, Payment, PaymentAllocation
 from apps.core.models import Partner
-from apps.core.forms import enable_quick_create
+from apps.core.forms import MoneyField, enable_quick_create
 from apps.accounting.models import Account
 
 
@@ -61,3 +63,30 @@ class PaymentAllocationForm(forms.Form):
         min_value=0,
         widget=forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01'})
     )
+
+
+class OwnerFundingForm(forms.ModelForm):
+    """Money the owner put into the cash box or the bank."""
+    amount = MoneyField(label='المبلغ', min_value=Decimal('0.01'))
+
+    class Meta:
+        model = OwnerFunding
+        fields = ['date', 'account', 'amount', 'memo']
+        widgets = {
+            'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'),
+            'account': forms.Select(attrs={'class': 'form-select'}),
+            'memo': forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'مثال: إيداع من المالك لتغطية مصاريف الموقع'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['account'].queryset = Account.objects.filter(code__in=CASH_BANK_CODES, is_active=True).order_by('code')
+        self.fields['account'].empty_label = None
+        self.fields['memo'].required = False
+
+
+class CashboxFilterForm(forms.Form):
+    account = forms.ChoiceField(choices=[('1000', 'الصندوق'), ('1010', 'البنك')], initial='1000',
+                                widget=forms.Select(attrs={'class': 'form-select'}))
+    date_from = forms.DateField(required=False, widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}))
+    date_to = forms.DateField(required=False, widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}))

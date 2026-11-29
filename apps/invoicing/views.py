@@ -18,6 +18,7 @@ from apps.core.navigation import project_from_query, redirect_next
 from apps.accounts.permissions import can_post_document, posting_permission_required
 from apps.accounting.posting import PostingError
 from apps.core.models import Attachment, CompanySettings
+from apps.dashboard.review import resolve_rejections
 from .models import Invoice, Bill
 from .forms import InvoiceForm, BillForm
 
@@ -37,7 +38,7 @@ def invoice_list(request):
     project_id = request.GET.get('project', '')
 
     invoices = Invoice.objects.select_related(
-        'project', 'customer'
+        'project', 'customer', 'created_by'
     ).order_by('-date', '-invoice_number')
 
     if query:
@@ -54,7 +55,7 @@ def invoice_list(request):
     elif status == 'cancelled':
         invoices = invoices.filter(status='cancelled')
     elif status == 'overdue':
-        invoices = invoices.filter(status='posted', due_date__lt=timezone.now().date())
+        invoices = invoices.filter(status='posted', due_date__lt=timezone.localdate())
     elif status == 'unpaid':
         invoices = invoices.filter(status='posted')
 
@@ -94,8 +95,8 @@ def invoice_create(request):
     else:
         # Default due date: 30 days from today
         initial = {
-            'date': timezone.now().date(),
-            'due_date': timezone.now().date() + timedelta(days=30),
+            'date': timezone.localdate(),
+            'due_date': timezone.localdate() + timedelta(days=30),
         }
         project = project_from_query(request)
         if project:
@@ -124,6 +125,7 @@ def invoice_edit(request, pk):
             invoice.amount_base = invoice.amount
             invoice.updated_by = request.user
             invoice.save()
+            resolve_rejections(invoice)
             messages.success(request, f'تم تحديث الفاتورة {invoice.invoice_number}')
             return redirect('invoicing:detail', pk=invoice.pk)
     else:
@@ -176,6 +178,7 @@ def invoice_post(request, pk):
     if request.method == 'POST':
         try:
             invoice.post(user=request.user)
+            resolve_rejections(invoice)
             messages.success(request, f'تم ترحيل الفاتورة {invoice.invoice_number}')
         except PostingError as e:
             messages.error(request, str(e))
@@ -208,7 +211,7 @@ def bill_list(request):
     project_id = request.GET.get('project', '')
 
     bills = Bill.objects.select_related(
-        'project', 'supplier', 'account'
+        'project', 'supplier', 'account', 'created_by'
     ).order_by('-date', '-bill_number')
 
     if query:
@@ -225,7 +228,7 @@ def bill_list(request):
     elif status == 'cancelled':
         bills = bills.filter(status='cancelled')
     elif status == 'overdue':
-        bills = bills.filter(status='posted', due_date__lt=timezone.now().date())
+        bills = bills.filter(status='posted', due_date__lt=timezone.localdate())
 
     if project_id:
         bills = bills.filter(project_id=project_id)
@@ -262,8 +265,8 @@ def bill_create(request):
             return redirect_next(request, 'bills:detail', pk=bill.pk)
     else:
         initial = {
-            'date': timezone.now().date(),
-            'due_date': timezone.now().date() + timedelta(days=30),
+            'date': timezone.localdate(),
+            'due_date': timezone.localdate() + timedelta(days=30),
         }
         project = project_from_query(request)
         if project:
@@ -292,6 +295,7 @@ def bill_edit(request, pk):
             bill.amount_base = bill.amount
             bill.updated_by = request.user
             bill.save()
+            resolve_rejections(bill)
             messages.success(request, f'تم تحديث فاتورة المورد {bill.bill_number}')
             return redirect('bills:detail', pk=bill.pk)
     else:
@@ -344,6 +348,7 @@ def bill_post(request, pk):
     if request.method == 'POST':
         try:
             bill.post(user=request.user)
+            resolve_rejections(bill)
             messages.success(request, f'تم ترحيل فاتورة المورد {bill.bill_number}')
         except PostingError as e:
             messages.error(request, str(e))

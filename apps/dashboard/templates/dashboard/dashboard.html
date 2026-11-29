@@ -48,7 +48,7 @@
     <section>
         <h3 class="home-title">وضع أموالك اليوم</h3>
         <div class="home-money">
-            <a href="{% url 'accounting:ledger' %}" class="money-tile">
+            <a href="{% url 'payments:cashbox' %}" class="money-tile">
                 <span class="money-tile-label">المال المتوفر لديك</span>
                 <span class="money-tile-value {% if cash.total < 0 %}is-negative{% endif %}"><span class="money">{{ cash.total|amount }}</span> <small>{{ currency }}</small></span>
                 <span class="money-tile-note">{% if cash.total < 0 %}الرصيد بالسالب - صُرف أكثر مما دخل{% else %}في الصندوق والبنك{% endif %}</span>
@@ -70,6 +70,15 @@
             </a>
         </div>
     </section>
+    {% endif %}
+
+    {% if is_owner %}
+    {# ---------- Drafts waiting for the owner ---------- #}
+    <a href="{% url 'dashboard:review' %}" class="pending-card {% if pending_review %}has-items{% endif %}">
+        <span class="pending-card-title">بانتظار الترحيل ({{ pending_review }})</span>
+        <span class="pending-card-note">{% if pending_review %}مستندات أدخلها الموظفون تنتظر مراجعتك وترحيلها{% else %}لا يوجد ما ينتظر الترحيل{% endif %}</span>
+        <span class="btn btn-primary btn-sm">{% if pending_review %}راجع ورحّل{% else %}عرض{% endif %}</span>
+    </a>
     {% endif %}
 
     {# ---------- What needs attention? ---------- #}

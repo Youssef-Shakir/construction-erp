@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb">
+    <a href="{% url 'dashboard:home' %}">الرئيسية</a>
+    <span class="separator">/</span>
+    <a href="{% url 'payments:funding_list' %}">تمويل من المالك</a>
+    <span class="separator">/</span>
+    <span class="current">{% if funding %}{{ funding.funding_number }}{% else %}جديد{% endif %}</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl">
+    {% include "payments/_cash_balances.html" %}
+    <form method="post" enctype="multipart/form-data" class="form-card" data-autosave>
+        {% csrf_token %}
+        <div class="form-section">
+            <p class="text-sm text-gray-600 mb-4">مبلغ وضعه المالك في الصندوق أو البنك. عند الترحيل: مدين الصندوق/البنك، دائن <strong>3200 جاري المالك</strong>.</p>
+            {% if form.non_field_errors %}{% for err in form.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}{% endif %}
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.date.id_for_label }}">التاريخ <span class="text-red-500">*</span></label>
+                    {{ form.date }}
+                    {% if form.date.errors %}<p class="form-error">{{ form.date.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.account.id_for_label }}">أُودع في <span class="text-red-500">*</span></label>
+                    {{ form.account }}
+                    {% if form.account.errors %}<p class="form-error">{{ form.account.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.amount.id_for_label }}">المبلغ <span class="text-red-500">*</span></label>
+                    {{ form.amount }}
+                    {% if form.amount.errors %}<p class="form-error">{{ form.amount.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.memo.id_for_label }}">البيان</label>
+                    {{ form.memo }}
+                </div>
+            </div>
+        </div>
+        <div class="form-section">
+            <h3 class="form-section-title">المرفقات (إيصال الإيداع)</h3>
+            {% include "partials/form_attachments.html" %}
+        </div>
+        <div class="form-actions">
+            <a href="{% url 'payments:funding_list' %}" class="btn btn-secondary">إلغاء</a>
+            <button type="submit" class="btn btn-primary">حفظ</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

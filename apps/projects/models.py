@@ -26,6 +26,8 @@ class Project(AuditMixin, models.Model):
     customer = models.ForeignKey(
         Partner,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         limit_choices_to={'type': 'customer'},
         related_name='projects',
         verbose_name='العميل',

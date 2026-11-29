@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}تمويل من المالك{% endblock %}
+{% block page_title %}تمويل من المالك{% endblock %}
+
+{% block content %}
+{% include "payments/_cash_balances.html" %}
+<div class="filter-bar">
+    <form method="get" class="filter-form">
+        <select name="status" class="form-select w-32" aria-label="الحالة">
+            <option value="">كل الحالات</option>
+            <option value="draft" {% if status == 'draft' %}selected{% endif %}>مسودة</option>
+            <option value="posted" {% if status == 'posted' %}selected{% endif %}>مرحّل</option>
+            <option value="cancelled" {% if status == 'cancelled' %}selected{% endif %}>ملغي</option>
+        </select>
+        <button type="submit" class="btn btn-secondary btn-sm">تصفية</button>
+    </form>
+    <div class="page-actions">
+        <a href="{% url 'payments:cashbox' %}" class="btn btn-secondary btn-sm">حركة الصندوق</a>
+        <a href="{% url 'payments:funding_create' %}" class="btn btn-primary btn-sm">+ تمويل جديد</a>
+    </div>
+</div>
+<div class="panel">
+    {% if fundings %}
+    <table class="data-table">
+        <thead>
+            <tr><th>الرقم / التاريخ</th><th>أُودع في</th><th>البيان</th><th class="text-left">المبلغ</th><th>الحالة</th><th>أدخله</th></tr>
+        </thead>
+        <tbody>
+            {% for f in fundings %}
+            <tr>
+                <td class="whitespace-nowrap"><a href="{% url 'payments:funding_detail' f.pk %}" class="text-primary-600 hover:underline font-mono">{{ f.funding_number }}</a> <span class="text-xs text-gray-500">{{ f.date|date:"Y-m-d" }}</span></td>
+                <td>{{ f.account.name }}</td>
+                <td class="cell-truncate" title="{{ f.memo }}">{{ f.memo|default:"—" }}</td>
+                <td class="money">{{ f.amount|amount }}</td>
+                <td>{% if f.status == 'draft' %}<span class="badge badge-draft">مسودة</span>{% elif f.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>{% else %}<span class="badge badge-cancelled">ملغي</span>{% endif %}</td>
+                <td class="text-xs text-gray-600">{{ f.created_by.get_full_name|default:"—" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="total-row"><td colspan="3">إجمالي المرحّل</td><td class="money">{{ total_posted|amount }}</td><td colspan="2"></td></tr>
+        </tfoot>
+    </table>
+    {% include "partials/pagination.html" %}
+    {% else %}
+    <p class="p-8 text-center text-gray-500">لم يُسجَّل أي تمويل من المالك بعد</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -19,7 +19,7 @@ def selectable_projects(form, field='project'):
     initial = form.initial.get(field)
     if initial:
         keep.add(getattr(initial, 'pk', initial))
-    instance_pk = getattr(form.instance, f'{field}_id', None)
+    instance_pk = getattr(getattr(form, 'instance', None), f'{field}_id', None)
     if instance_pk:
         keep.add(instance_pk)
     submitted = form.data.get(form.add_prefix(field)) if form.is_bound else None
@@ -58,4 +58,5 @@ class ProjectForm(forms.ModelForm):
             type='customer',
             is_active=True
         ).order_by('name')
+        self.fields['customer'].required = False
         enable_quick_create(self.fields['customer'], 'customer')

@@ -389,7 +389,7 @@ def get_income_statement(as_of_date=None, project=None) -> dict:
         project: Optional Project to scope the statement to (per-project P&L)
     """
     if as_of_date is None:
-        as_of_date = timezone.now().date()
+        as_of_date = timezone.localdate()
 
     revenue_data, total_revenue = _section(
         accounts_with_balances(as_of_date=as_of_date, project=project, type_codes=['revenue'])
@@ -415,7 +415,7 @@ def get_balance_sheet(as_of_date=None) -> dict:
     assets == liabilities + equity whenever the ledger balances.
     """
     if as_of_date is None:
-        as_of_date = timezone.now().date()
+        as_of_date = timezone.localdate()
 
     accounts = accounts_with_balances(as_of_date=as_of_date)
     by_type = {}

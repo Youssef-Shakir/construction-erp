@@ -16,6 +16,8 @@ from apps.accounts.permissions import can_post_document, posting_permission_requ
 from apps.accounting.posting import PostingError
 from apps.core.models import Attachment
 from apps.core.attachments import attach_from_request
+from apps.dashboard.review import resolve_rejections
+from apps.payments.services import warn_negative_cash
 from .models import CashAdvance, AdvanceReturn
 from .forms import CashAdvanceForm, AdvanceReturnForm
 
@@ -34,7 +36,7 @@ def advance_list(request):
     project_id = request.GET.get('project', '')
 
     advances = CashAdvance.objects.select_related(
-        'project', 'recipient'
+        'project', 'recipient', 'created_by'
     ).order_by('-date', '-advance_number')
 
     if query:
@@ -81,7 +83,7 @@ def advance_create(request):
             messages.success(request, f'تم إنشاء السلفة {advance.advance_number}')
             return redirect_next(request, 'advances:detail', pk=advance.pk)
     else:
-        initial = {'date': timezone.now().date()}
+        initial = {'date': timezone.localdate()}
         project = project_from_query(request)
         if project:
             initial['project'] = project
@@ -109,6 +111,7 @@ def advance_edit(request, pk):
             advance.amount_base = advance.amount
             advance.updated_by = request.user
             advance.save()
+            resolve_rejections(advance)
             messages.success(request, f'تم تحديث السلفة {advance.advance_number}')
             return redirect('advances:detail', pk=advance.pk)
     else:
@@ -197,7 +200,7 @@ def advance_expense_lines(request, pk):
                     continue
 
                 expense = Expense(
-                    date=data.get('date') or timezone.now().date(),
+                    date=data.get('date') or timezone.localdate(),
                     project=data.get('project') or advance.project,
                     advance=advance,
                     account=data['account'],
@@ -223,7 +226,7 @@ def advance_expense_lines(request, pk):
                     batch = header_form.save(commit=False)
                     batch.advance = advance
                     if not batch.date:
-                        batch.date = timezone.now().date()
+                        batch.date = timezone.localdate()
                     batch.created_by = request.user
                     batch.updated_by = request.user
                     batch.save()
@@ -242,10 +245,10 @@ def advance_expense_lines(request, pk):
                 )
                 return redirect('expenses:batch_detail', pk=batch.pk)
     else:
-        header_form = ExpenseBatchHeaderForm(initial={'date': timezone.now().date()})
+        header_form = ExpenseBatchHeaderForm(initial={'date': timezone.localdate()})
         formset = ExpenseLineFormSet(
             prefix='lines',
-            initial=[{'date': timezone.now().date(), 'project': advance.project}],
+            initial=[{'date': timezone.localdate(), 'project': advance.project}],
         )
 
     return render(request, 'advances/advance_expense_lines.html', {
@@ -264,7 +267,9 @@ def advance_post(request, pk):
     if request.method == 'POST':
         try:
             advance.post(user=request.user)
+            resolve_rejections(advance)
             messages.success(request, f'تم ترحيل السلفة {advance.advance_number}')
+            warn_negative_cash(request, '1000')
         except PostingError as e:
             messages.error(request, str(e))
 
@@ -326,7 +331,7 @@ def return_create(request, advance_pk=None):
     else:
         form = AdvanceReturnForm(initial=initial)
         if advance_pk:
-            initial['date'] = timezone.now().date()
+            initial['date'] = timezone.localdate()
             form = AdvanceReturnForm(initial=initial)
 
     return render(request, 'advances/return_form.html', {
@@ -344,6 +349,7 @@ def return_post(request, pk):
     if request.method == 'POST':
         try:
             ret.post(user=request.user)
+            resolve_rejections(ret)
             messages.success(request, f'تم ترحيل مردود السلفة {ret.return_number}')
         except PostingError as e:
             messages.error(request, str(e))

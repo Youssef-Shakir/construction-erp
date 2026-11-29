@@ -27,7 +27,7 @@
             </div>
 
             <div class="col-span-2">
-                <label for="id_customer" class="form-label">{{ form.customer.label }} *</label>
+                <label for="id_customer" class="form-label">{{ form.customer.label }} (اختياري)</label>
                 {{ form.customer }}
                 {% if form.customer.errors %}<p class="text-red-600 text-xs mt-1">{{ form.customer.errors.0 }}</p>{% endif %}
             </div>

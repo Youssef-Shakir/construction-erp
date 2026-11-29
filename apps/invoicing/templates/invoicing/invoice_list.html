@@ -38,6 +38,7 @@
                     <th class="text-left">المتبقي</th>
                     <th>الاستحقاق</th>
                     <th>الحالة</th>
+                    <th>أدخله</th>
                 </tr>
             </thead>
             <tbody>
@@ -77,6 +78,7 @@
                         <span class="badge badge-cancelled">ملغي</span>
                         {% endif %}
                     </td>
+                    <td class="text-xs text-gray-600 whitespace-nowrap">{{ invoice.created_by.get_full_name|default:"—" }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

@@ -54,7 +54,8 @@ Do NOT recreate Odoo. Keep V1 small, correct, and practical.
 | Supplier bill               | Expense account (project or none)      | Accounts Payable (partner, project) |
 | Payment received            | Cash/Bank                              | Accounts Receivable (partner)   |
 | Payment made                | Accounts Payable (partner)             | Cash/Bank                       |
-| Direct company/project expense | Expense account (project or none)   | Cash/Bank                       |
+| Direct company/project expense | Expense account (project or none)   | Cash/Bank (per `paid_from`)     |
+| Owner funding (تمويل من المالك) | Cash/Bank                            | 3200 Owner's current account    |
 
 Control accounts (AR, AP, Advances to PMs) are flagged `is_control=True` and cannot be selected
 in manual journal entries by non-admins.

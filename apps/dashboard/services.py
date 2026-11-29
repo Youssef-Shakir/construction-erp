@@ -190,9 +190,7 @@ def attention_items(user, today):
     from apps.accounts.permissions import can_manage_scan_inbox, can_post_document
     from apps.advances.models import CashAdvance
     from apps.core.attachments import inbox_items
-    from apps.expenses.models import Expense, ExpenseBatch
     from apps.invoicing.models import Bill, Invoice
-    from apps.payments.models import Payment
 
     items = []
 
@@ -200,6 +198,12 @@ def attention_items(user, today):
         items.append({'text': text, 'url': url, 'action': action, 'level': level, 'amount': amount})
 
     if can_post_document(user):
+        from apps.payments.services import negative_cash_accounts
+        for acc in negative_cash_accounts():
+            add(f"رصيد {acc['name']} بالسالب - صُرف أكثر مما دخل، سجّل تمويلاً من المالك",
+                reverse('payments:funding_create') + f"?account={acc['code']}&amount={-acc['balance']}",
+                'سجّل تمويلاً', 'danger', acc['balance'])
+
         overdue = with_outstanding(Invoice.objects.filter(due_date__lt=today)).aggregate(
             n=Count('pk'), amt=Sum('outstanding'))
         if overdue['n']:
@@ -212,14 +216,13 @@ def attention_items(user, today):
             add(f"{_n(due['n'], 'فاتورة مورد يجب دفعها', 'فواتير موردين يجب دفعها')} هذا الأسبوع",
                 reverse('accounting:payables'), 'عرض', 'warning', due['amt'])
 
-        drafts = sum(
-            qs.filter(status='draft').count()
-            for qs in (Invoice.objects, Bill.objects, Payment.objects, CashAdvance.objects,
-                       Expense.objects.filter(batch__isnull=True), ExpenseBatch.objects)
-        )
+        # The owner has the "بانتظار الترحيل" card instead of this line
+        from apps.accounts.permissions import is_business_manager
+        from .review import pending_count
+        drafts = 0 if is_business_manager(user) else pending_count()
         if drafts:
             add(f"{_n(drafts, 'مستند لم يُعتمد بعد', 'مستندات لم تُعتمد بعد')}",
-                reverse('invoicing:list') + '?status=draft', 'راجع واعتمد', 'info')
+                reverse('expenses:list') + '?status=draft', 'راجع واعتمد', 'info')
 
         stale = CashAdvance.objects.filter(status='posted', date__lt=today - timedelta(days=30)).count()
         if stale:
@@ -292,10 +295,36 @@ def greeting():
     return 'صباح الخير' if hour < 12 else 'مساء الخير'
 
 
+def data_entry_home(user):
+    """
+    Home page for the DataEntry role: their own drafts and what was sent
+    back to them, plus the add buttons. No money figures.
+    """
+    from .review import queue_rows
+
+    today = timezone.localdate()
+    drafts = queue_rows(created_by=user, show='pending')
+    rejected = queue_rows(created_by=user, show='rejected')
+    rejected.sort(key=lambda r: r['rejection'].rejected_at, reverse=True)
+    from apps.expenses.models import Expense
+    return {
+        'today': today,
+        'today_text': arabic_date(today),
+        'greeting': greeting(),
+        'currency': _currency_symbol(),
+        'drafts': drafts[-50:][::-1],
+        'drafts_count': len(drafts),
+        'rejected': rejected,
+        'entered_today': Expense.objects.filter(created_by=user, created_at__date=today).count(),
+        'show_financials': False,
+    }
+
+
 def build_dashboard(user):
     """Context for the dashboard. Financial figures only for report-capable roles."""
-    from apps.accounts.permissions import can_view_reports
+    from apps.accounts.permissions import can_view_reports, is_business_manager
     from apps.invoicing.models import Bill, Invoice
+    from .review import pending_count
 
     today = timezone.localdate()
     ctx = {
@@ -306,7 +335,10 @@ def build_dashboard(user):
         'show_financials': can_view_reports(user),
         'attention': attention_items(user, today),
         'recent': recent_documents(),
+        'is_owner': is_business_manager(user),
     }
+    if ctx['is_owner']:
+        ctx['pending_review'] = pending_count()
     if ctx['show_financials']:
         ctx.update({
             'cash': cash_position(),

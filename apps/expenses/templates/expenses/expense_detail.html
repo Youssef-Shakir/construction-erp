@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ expense.expense_number }}{% endblock %}
 {% block page_title %}مصروف: {{ expense.expense_number }}{% endblock %}
@@ -48,6 +49,28 @@
         </div>
     </div>
 
+    {% if rejection %}
+    <div class="notice notice-error mb-3">
+        <strong>أُعيد للتصحيح</strong> بواسطة {{ rejection.rejected_by.get_full_name|default:"المدير" }}
+        ({{ rejection.rejected_at|date:"Y-m-d H:i" }}): {{ rejection.reason }}
+        — عدّل المصروف ليعود إلى قائمة الاعتماد.
+    </div>
+    {% endif %}
+    {% if duplicates %}
+    <div class="notice notice-warning mb-3">
+        قد يكون مكرراً: نفس رقم الوصل والمبلغ والتاريخ في
+        {% for d in duplicates %}<a href="{% url 'expenses:detail' d.pk %}" class="font-mono underline">{{ d.expense_number }}</a>{% if not forloop.last %}، {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+    {% if shortfall and can_post %}
+    <div class="notice notice-warning mb-3">
+        ترحيل هذا المصروف سيجعل رصيد {{ shortfall.name }} بالسالب:
+        الرصيد الحالي <span class="money">{{ shortfall.balance|amount }}</span>
+        ← بعد الترحيل <span class="money">{{ shortfall.after|amount }}</span>.
+        <a href="{% url 'payments:funding_create' %}?account={{ shortfall.code }}&amount={{ shortfall.missing }}" class="underline">سجّل تمويلاً من المالك</a>
+    </div>
+    {% endif %}
+
     <!-- Expense info -->
     <div class="panel p-6 mb-6">
         <dl class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -57,7 +80,11 @@
             </div>
             <div>
                 <dt class="text-xs text-gray-500">الحساب</dt>
-                <dd>{{ expense.account.name }}</dd>
+                <dd><span class="font-mono">{{ expense.account.code }}</span> {{ expense.account.name }}</dd>
+            </div>
+            <div>
+                <dt class="text-xs text-gray-500">دُفع من</dt>
+                <dd>{{ expense.get_paid_from_display }}</dd>
             </div>
             {% if expense.project %}
             <div>
@@ -87,12 +114,22 @@
             {% endif %}
             <div>
                 <dt class="text-xs text-gray-500">المبلغ</dt>
-                <dd class="font-semibold money">{{ expense.amount }}</dd>
+                <dd class="font-semibold money">{{ expense.amount|amount }}</dd>
             </div>
             {% if expense.receipt_number %}
             <div>
                 <dt class="text-xs text-gray-500">رقم الوصل</dt>
                 <dd class="font-mono">{{ expense.receipt_number }}</dd>
+            </div>
+            {% endif %}
+            <div>
+                <dt class="text-xs text-gray-500">أدخله</dt>
+                <dd>{{ expense.created_by.get_full_name|default:"—" }} <span class="text-xs text-gray-400">{{ expense.created_at|date:"Y-m-d H:i" }}</span></dd>
+            </div>
+            {% if expense.posted_by %}
+            <div>
+                <dt class="text-xs text-gray-500">رحّله</dt>
+                <dd>{{ expense.posted_by.get_full_name|default:expense.posted_by.email }}</dd>
             </div>
             {% endif %}
         </dl>

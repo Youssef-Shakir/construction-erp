@@ -3,7 +3,8 @@ Management command to seed demo data for the Construction ERP.
 Creates sample accounts, journals, users, partners, projects, and documents.
 """
 from decimal import Decimal
-from datetime import date, timedelta
+from datetime import timedelta
+from django.utils import timezone
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -110,6 +111,7 @@ class Command(BaseCommand):
             # Equity
             ('3000', 'رأس المال', 'Capital', 'equity', False),
             ('3100', 'الأرباح المحتجزة', 'Retained Earnings', 'equity', False),
+            ('3200', 'جاري المالك', "Owner's Current Account", 'equity', False),
 
             # Revenue
             ('4000', 'إيرادات المشاريع', 'Project Revenue', 'revenue', False),
@@ -207,8 +209,8 @@ class Command(BaseCommand):
         customer2 = Partner.objects.get(code='CUST002')
 
         projects = [
-            ('PRJ001', 'مشروع برج السكني', customer1, date.today() - timedelta(days=30), Decimal('500000')),
-            ('PRJ002', 'مجمع المكاتب التجارية', customer2, date.today() - timedelta(days=15), Decimal('750000')),
+            ('PRJ001', 'مشروع برج السكني', customer1, timezone.localdate() - timedelta(days=30), Decimal('500000')),
+            ('PRJ002', 'مجمع المكاتب التجارية', customer2, timezone.localdate() - timedelta(days=15), Decimal('750000')),
         ]
 
         for code, name, customer, start, budget in projects:
@@ -243,8 +245,8 @@ class Command(BaseCommand):
             defaults={
                 'project': project1,
                 'customer': customer1,
-                'date': date.today() - timedelta(days=10),
-                'due_date': date.today() + timedelta(days=20),
+                'date': timezone.localdate() - timedelta(days=10),
+                'due_date': timezone.localdate() + timedelta(days=20),
                 'amount': Decimal('50000'),
                 'amount_base': Decimal('50000'),
                 'description': 'دفعة أولى لمشروع البرج السكني',
@@ -259,8 +261,8 @@ class Command(BaseCommand):
                 'project': project1,
                 'supplier': supplier1,
                 'account': expense_account,
-                'date': date.today() - timedelta(days=5),
-                'due_date': date.today() + timedelta(days=25),
+                'date': timezone.localdate() - timedelta(days=5),
+                'due_date': timezone.localdate() + timedelta(days=25),
                 'amount': Decimal('15000'),
                 'amount_base': Decimal('15000'),
                 'description': 'توريد مواد بناء',

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}{{ funding.funding_number }}{% endblock %}
+{% block page_title %}تمويل من المالك: {{ funding.funding_number }}{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl">
+    {% include "payments/_cash_balances.html" %}
+    <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+        <div>
+            {% if funding.status == 'draft' %}<span class="badge badge-draft">مسودة</span>
+            {% elif funding.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>
+            {% else %}<span class="badge badge-cancelled">ملغي</span>{% endif %}
+        </div>
+        <div class="flex items-center gap-2">
+            {% if funding.status == 'draft' %}
+            <a href="{% url 'payments:funding_edit' funding.pk %}" class="btn btn-secondary btn-sm">تعديل</a>
+            {% if can_post %}
+            <form method="post" action="{% url 'payments:funding_post' funding.pk %}" class="inline">{% csrf_token %}
+                <button type="submit" class="btn btn-primary btn-sm">ترحيل</button>
+            </form>
+            {% endif %}
+            {% elif funding.status == 'posted' and can_post %}
+            <form method="post" action="{% url 'payments:funding_cancel' funding.pk %}" class="inline"
+                  onsubmit="return confirm('إلغاء هذا التمويل بقيد عكسي؟');">{% csrf_token %}
+                <button type="submit" class="btn btn-secondary btn-sm text-red-600">إلغاء</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="panel p-6 mb-6">
+        <dl class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div><dt class="text-xs text-gray-500">التاريخ</dt><dd>{{ funding.date|date:"Y-m-d" }}</dd></div>
+            <div><dt class="text-xs text-gray-500">أُودع في</dt><dd>{{ funding.account.code }} - {{ funding.account.name }}</dd></div>
+            <div><dt class="text-xs text-gray-500">المبلغ</dt><dd class="font-semibold money">{{ funding.amount|amount }}</dd></div>
+            <div><dt class="text-xs text-gray-500">أدخله</dt><dd>{{ funding.created_by.get_full_name|default:"—" }}</dd></div>
+            {% if funding.journal_entry.posted_by %}<div><dt class="text-xs text-gray-500">رحّله</dt><dd>{{ funding.journal_entry.posted_by.get_full_name }}</dd></div>{% endif %}
+        </dl>
+        {% if funding.memo %}<div class="mt-4 pt-4 border-t"><dt class="text-xs text-gray-500 mb-1">البيان</dt><dd>{{ funding.memo }}</dd></div>{% endif %}
+    </div>
+
+    <div class="panel">
+        <div class="tabs">
+            <button class="tab active" data-tab="entry">القيد المحاسبي</button>
+            <button class="tab" data-tab="attachments">المرفقات ({{ attachments.count }})</button>
+            <button class="tab" data-tab="history">السجل</button>
+        </div>
+        <div id="tab-entry" class="tab-content p-4">
+            {% if funding.journal_entry %}
+            <p class="text-sm text-gray-500 mb-2">قيد رقم:
+                <a href="{% url 'accounting:entry_detail' funding.journal_entry.pk %}" class="text-primary-600 hover:underline font-mono">{{ funding.journal_entry.entry_number }}</a></p>
+            <table class="data-table">
+                <thead><tr><th>الحساب</th><th class="text-left">مدين</th><th class="text-left">دائن</th></tr></thead>
+                <tbody>
+                    {% for line in funding.journal_entry.lines.all %}
+                    <tr><td>{{ line.account.code }} - {{ line.account.name }}</td>
+                        <td class="money">{% if line.debit > 0 %}{{ line.debit|amount }}{% endif %}</td>
+                        <td class="money">{% if line.credit > 0 %}{{ line.credit|amount }}{% endif %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="text-gray-500 text-sm">لم يتم إنشاء قيد محاسبي بعد</p>
+            {% endif %}
+        </div>
+        <div id="tab-attachments" class="tab-content p-4 hidden">{% include "partials/attachment_tab.html" %}</div>
+        <div id="tab-history" class="tab-content p-4 hidden">{% include "partials/history_tab.html" %}</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', function() {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        this.classList.add('active');
+        document.getElementById('tab-' + this.dataset.tab).classList.remove('hidden');
+    });
+});
+</script>
+{% endblock %}

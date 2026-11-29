@@ -65,3 +65,87 @@ def allocate_payment(payment: Payment, document, amount: Decimal) -> PaymentAllo
             object_id=document.pk,
             amount=amount,
         )
+
+
+# --------------------------------------------------------------------------
+# Cash box / bank balances
+# --------------------------------------------------------------------------
+CASH_ACCOUNT_NAMES = {'1000': 'الصندوق', '1010': 'البنك'}
+
+
+def cash_balance(code):
+    """Posted balance of the cash (1000) or bank (1010) account; 0 if missing."""
+    from apps.accounting.models import Account
+    from apps.accounting.posting import get_account_balance
+
+    account = Account.objects.select_related('account_type').filter(code=code).first()
+    return get_account_balance(account) if account else Decimal('0.00')
+
+
+def cash_shortfall(code, amount):
+    """
+    If taking `amount` out of the cash/bank account `code` would leave it
+    below zero, a dict describing it (for a warning); otherwise None.
+    Warn only - posting is still allowed (the owner may top it up later).
+    """
+    if not code or amount is None:
+        return None
+    balance = cash_balance(code)
+    after = balance - amount
+    if after >= 0:
+        return None
+    return {
+        'code': code,
+        'name': CASH_ACCOUNT_NAMES.get(code, code),
+        'balance': balance,
+        'after': after,
+        'missing': -after,
+    }
+
+
+def cash_outflow(document):
+    """(cash/bank account code, amount) a draft document would pay out, or (None, None)."""
+    from apps.advances.models import CashAdvance
+    from apps.expenses.models import Expense
+
+    if isinstance(document, Expense):
+        return document.credits_cash_account, document.amount
+    if isinstance(document, Payment) and document.direction == 'outbound':
+        return document.account.code, document.amount
+    if isinstance(document, CashAdvance):
+        return '1000', document.amount
+    return None, None
+
+
+def shortfall_for(document):
+    """Negative-cash warning for posting this draft (None when fine or not a draft)."""
+    if getattr(document, 'status', None) != 'draft':
+        return None
+    code, amount = cash_outflow(document)
+    return cash_shortfall(code, amount)
+
+
+def negative_cash_accounts():
+    """Cash/bank accounts whose posted balance is below zero."""
+    rows = []
+    for code, name in CASH_ACCOUNT_NAMES.items():
+        balance = cash_balance(code)
+        if balance < 0:
+            rows.append({'code': code, 'name': name, 'balance': balance})
+    return rows
+
+
+def warn_negative_cash(request, code):
+    """After posting: flash a warning if the cash box / bank is now below zero."""
+    from django.contrib import messages
+    from apps.core.money import format_money
+
+    if not code:
+        return
+    balance = cash_balance(code)
+    if balance < 0:
+        messages.warning(
+            request,
+            f'رصيد {CASH_ACCOUNT_NAMES.get(code, code)} أصبح بالسالب ({format_money(balance)}). '
+            'سجّل تمويلاً من المالك (المدفوعات ← تمويل من المالك).',
+        )

@@ -1,0 +1,9 @@
+{% load erp_extras %}
+<div class="financial-strip mb-4">
+    {% for b in balances %}
+    <div class="financial-strip-item">
+        <div class="financial-strip-label">رصيد {{ b.name }}</div>
+        <div class="financial-strip-value money {% if b.balance < 0 %}text-red-600{% endif %}">{{ b.balance|amount }}</div>
+    </div>
+    {% endfor %}
+</div>

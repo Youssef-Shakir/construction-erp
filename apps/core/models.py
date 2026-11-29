@@ -261,3 +261,44 @@ class Attachment(models.Model):
     @property
     def can_display_inline(self):
         return self.is_image or self.is_pdf
+
+
+class DocumentRejection(models.Model):
+    """
+    A draft sent back to whoever entered it ("مرفوض"), with the reason.
+
+    The document itself stays a draft. The rejection is open until the
+    draft is edited (`resolved_at` set) - then it re-enters the review queue.
+    """
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_id = models.PositiveIntegerField()
+    document = GenericForeignKey('content_type', 'object_id')
+
+    reason = models.CharField('سبب الرفض', max_length=500)
+    rejected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='rejections_made',
+        verbose_name='رُفض بواسطة',
+    )
+    rejected_at = models.DateTimeField('تاريخ الرفض', auto_now_add=True)
+    resolved_at = models.DateTimeField('تاريخ التصحيح', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'رفض مستند'
+        verbose_name_plural = 'المستندات المرفوضة'
+        ordering = ['-rejected_at']
+        indexes = [models.Index(fields=['content_type', 'object_id'])]
+
+    def __str__(self):
+        return f'{self.content_type} #{self.object_id}: {self.reason[:40]}'
+
+
+def _clear_money_cache(**kwargs):
+    from .money import clear_cache
+    clear_cache()
+
+
+models.signals.post_save.connect(_clear_money_cache, sender=CompanySettings,
+                                 dispatch_uid='core.clear_money_cache')

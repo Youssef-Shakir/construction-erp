@@ -14,10 +14,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %}{% endblock %} | نظام المحاسبة</title>
-    <link rel="stylesheet" href="{% static 'css/output.css' %}?v=20260906b">
+    <link rel="stylesheet" href="{% static 'css/output.css' %}?v=20261129">
     {% block extra_css %}{% endblock %}
 </head>
-<body class="bg-gray-50 text-gray-900 text-sm" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="bg-gray-50 text-gray-900 text-sm" data-money-decimals="{{ money_decimals|default_if_none:2 }}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
     {% if user.is_authenticated %}
     <!-- Sidebar -->
     {% include "partials/sidebar.html" %}
@@ -69,6 +69,7 @@
     <script src="{% static 'js/htmx.min.js' %}"></script>
     <script src="{% static 'js/uploads.js' %}"></script>
     <script src="{% static 'js/quick_create.js' %}"></script>
+    <script src="{% static 'js/forms.js' %}?v=20261129"></script>
     <script src="{% static 'js/pwa.js' %}" data-sw="{% url 'pwa_sw' %}" defer></script>
 
     <!-- Keyboard shortcuts + mobile UI -->
@@ -128,13 +129,17 @@
         // always as 1,234,567.89 regardless of locale - server-rendered
         // numbers stay plain (e.g. for edits/exports); this only touches
         // display text. Leaf elements only, so inputs/nested markup are safe.
+        // Zero-decimal currencies (IQD) drop the ".00": 1,500 not 1,500.00.
         (function () {
+            var decimals = parseInt(document.body.getAttribute('data-money-decimals'), 10);
+            if (isNaN(decimals)) decimals = 2;
             function withThousands(text) {
-                var trimmed = text.trim();
+                var trimmed = text.trim().replace(/,/g, '');
                 if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return null;
                 var negative = trimmed.charAt(0) === '-';
                 if (negative) trimmed = trimmed.slice(1);
                 var parts = trimmed.split('.');
+                if (decimals === 0 && parts.length > 1 && /^0*$/.test(parts[1])) parts.pop();
                 parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
                 return (negative ? '-' : '') + parts.join('.');
             }

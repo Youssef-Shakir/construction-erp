@@ -6,6 +6,45 @@ from django.urls import reverse
 from .models import CompanySettings, Partner, Attachment
 
 
+class MoneyInput(forms.TextInput):
+    """
+    Amount box that shows thousand separators while typing (static/js/forms.js).
+    Text input with a numeric keypad on phones; the server strips the commas.
+    """
+    def __init__(self, attrs=None):
+        base = {'class': 'form-input money-input', 'inputmode': 'decimal',
+                'autocomplete': 'off', 'data-money': ''}
+        base.update(attrs or {})
+        super().__init__(base)
+
+    def format_value(self, value):
+        from .money import format_money
+        if value is None or value == '':
+            return None
+        try:
+            return format_money(value)
+        except Exception:
+            return super().format_value(value)
+
+
+class MoneyField(forms.DecimalField):
+    """DecimalField that accepts '1,500,000' and Arabic-Indic digits."""
+    widget = MoneyInput
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('max_digits', 18)
+        kwargs.setdefault('decimal_places', 2)
+        super().__init__(*args, **kwargs)
+
+    def to_python(self, value):
+        from .money import parse_money
+        return super().to_python(parse_money(value) if isinstance(value, str) else value)
+
+    def widget_attrs(self, widget):
+        # No min/step attributes: they belong to <input type=number>
+        return {}
+
+
 def enable_quick_create(field, partner_type='', default=''):
     """
     Put "+" (new) and pencil (edit) buttons next to a partner <select>, so a

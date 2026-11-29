@@ -15,79 +15,108 @@
 
 {% block content %}
 <div class="max-w-2xl">
-    <form method="post" enctype="multipart/form-data" class="form-card" data-autosave>
+    {% if not expense %}
+    <div class="flex justify-end mb-2">
+        <a href="{% url 'expenses:import' %}" class="text-sm text-primary-600 hover:underline">استيراد من Excel</a>
+    </div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data" class="form-card expense-form" data-autosave>
         {% csrf_token %}
+        {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
+
+        {% if form.non_field_errors %}
+        <div class="form-section">
+            {% for err in form.non_field_errors %}<div class="notice notice-warning">{{ err }}</div>{% endfor %}
+            {% if form.duplicates %}
+            <ul class="mt-2 text-sm space-y-1">
+                {% for d in form.duplicates %}
+                <li>
+                    <a href="{% url 'expenses:detail' d.pk %}" target="_blank" class="text-primary-600 hover:underline font-mono">{{ d.expense_number }}</a>
+                    — {{ d.date|date:"Y-m-d" }} — <span class="money">{{ d.amount }}</span>
+                    {% if d.project %}— {{ d.project.code }}{% endif %} — {{ d.get_status_display }}
+                </li>
+                {% endfor %}
+            </ul>
+            <label class="flex items-center gap-2 mt-3 text-sm font-medium">
+                {{ form.confirm_duplicate }} نعم، هذا مصروف مختلف - احفظه رغم التكرار
+            </label>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <div class="form-section">
-            <h3 class="form-section-title">معلومات المصروف</h3>
-
             <div class="form-grid">
-                <div class="form-group">
-                    <label class="form-label">التاريخ <span class="text-red-500">*</span></label>
-                    {{ form.date }}
-                    {% if form.date.errors %}<p class="form-error">{{ form.date.errors.0 }}</p>{% endif %}
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label">حساب المصروف <span class="text-red-500">*</span></label>
-                    {{ form.account }}
-                    {% if form.account.errors %}<p class="form-error">{{ form.account.errors.0 }}</p>{% endif %}
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label">السلفة (اختياري)</label>
-                    {{ form.advance }}
-                    {% if form.advance.errors %}<p class="form-error">{{ form.advance.errors.0 }}</p>{% endif %}
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label">المشروع</label>
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.project.id_for_label }}">المشروع</label>
                     {{ form.project }}
                     {% if form.project.errors %}<p class="form-error">{{ form.project.errors.0 }}</p>{% endif %}
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">المورد (اختياري)</label>
-                    {{ form.partner }}
-                    {% if form.partner.errors %}<p class="form-error">{{ form.partner.errors.0 }}</p>{% endif %}
+                    <label class="form-label" for="{{ form.receipt_number.id_for_label }}">رقم الوصل</label>
+                    {{ form.receipt_number }}
+                    {% if form.receipt_number.errors %}<p class="form-error">{{ form.receipt_number.errors.0 }}</p>{% endif %}
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">المبلغ <span class="text-red-500">*</span></label>
+                    <label class="form-label" for="{{ form.date.id_for_label }}">التاريخ <span class="text-red-500">*</span></label>
+                    {{ form.date }}
+                    {% if form.date.errors %}<p class="form-error">{{ form.date.errors.0 }}</p>{% endif %}
+                </div>
+
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.description.id_for_label }}">الوصف <span class="text-red-500">*</span></label>
+                    {{ form.description }}
+                    {% if form.description.errors %}<p class="form-error">{{ form.description.errors.0 }}</p>{% endif %}
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.amount.id_for_label }}">المبلغ <span class="text-red-500">*</span></label>
                     {{ form.amount }}
                     {% if form.amount.errors %}<p class="form-error">{{ form.amount.errors.0 }}</p>{% endif %}
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">رقم الوصل</label>
-                    {{ form.receipt_number }}
-                    {% if form.receipt_number.errors %}<p class="form-error">{{ form.receipt_number.errors.0 }}</p>{% endif %}
+                    <label class="form-label" for="{{ form.account.id_for_label }}">حساب المصروف <span class="text-red-500">*</span></label>
+                    {{ form.account }}
+                    {% if form.account.errors %}<p class="form-error">{{ form.account.errors.0 }}</p>{% endif %}
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.paid_from.id_for_label }}">دُفع من</label>
+                    {{ form.paid_from }}
+                    {% if form.paid_from.errors %}<p class="form-error">{{ form.paid_from.errors.0 }}</p>{% endif %}
+                </div>
+
+                <div class="form-group" data-advance-group>
+                    <label class="form-label" for="{{ form.advance.id_for_label }}">السلفة</label>
+                    {{ form.advance }}
+                    {% if form.advance.errors %}<p class="form-error">{{ form.advance.errors.0 }}</p>{% endif %}
+                </div>
+
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.partner.id_for_label }}">الجهة المدفوع لها (اختياري)</label>
+                    {{ form.partner }}
+                    {% if form.partner.errors %}<p class="form-error">{{ form.partner.errors.0 }}</p>{% endif %}
                 </div>
             </div>
         </div>
 
         <div class="form-section">
-            <h3 class="form-section-title">الوصف</h3>
-
-            <div class="form-group">
-                {{ form.description }}
-                {% if form.description.errors %}<p class="form-error">{{ form.description.errors.0 }}</p>{% endif %}
-            </div>
-        </div>
-
-        <div class="form-section">
-            <h3 class="form-section-title">المرفقات</h3>
-
-            <div class="form-group">
-                {% include "partials/form_attachments.html" %}
-            </div>
+            <h3 class="form-section-title">صورة الوصل</h3>
+            {% include "partials/form_attachments.html" %}
         </div>
 
         <div class="form-actions">
-            <a href="{% url 'expenses:list' %}" class="btn btn-secondary">إلغاء</a>
-            <button type="submit" class="btn btn-primary">
-                {% if expense %}تحديث{% else %}إنشاء{% endif %}
-            </button>
+            <a href="{% if cancel_url %}{{ cancel_url }}{% elif expense %}{% url 'expenses:detail' expense.pk %}{% else %}{% url 'expenses:list' %}{% endif %}" class="btn btn-secondary">إلغاء</a>
+            <div class="form-actions-main">
+                {% if not expense %}
+                <button type="submit" name="save_add" value="1" class="btn btn-secondary"
+                        title="يحفظ ويفتح مصروفاً جديداً بنفس المشروع والتاريخ ورقم الوصل">حفظ وإضافة آخر</button>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">{% if expense %}حفظ التعديل{% else %}حفظ{% endif %}</button>
+            </div>
         </div>
     </form>
 </div>

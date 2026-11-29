@@ -79,9 +79,12 @@ class TestDashboardServices:
         resp = client.get(reverse('dashboard:home'))
         assert resp.status_code == 200
         assert not resp.context['show_financials']
+        assert 'dashboard/data_entry_home.html' in [t.name for t in resp.templates]
         html = resp.content.decode()
         assert 'المال المتوفر لديك' not in html
-        assert 'سجّل مصروفاً' in html  # actions are still there
+        assert 'لك عند الزبائن' not in html
+        assert 'مسوداتي بانتظار الاعتماد' in html
+        assert reverse('expenses:create') in html  # add buttons are still there
 
     def test_dashboard_renders_for_manager(self, data, client, django_user_model):
         client.force_login(_user(django_user_model, 'boss@example.com', superuser=True))

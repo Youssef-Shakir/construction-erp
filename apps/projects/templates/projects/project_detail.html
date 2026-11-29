@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ project.name }}{% endblock %}
 {% block page_title %}{{ project.code }} - {{ project.name }}{% endblock %}
@@ -16,11 +17,11 @@
         {% else %}
         <span class="badge badge-cancelled">ملغي</span>
         {% endif %}
-        <span class="text-gray-500">{{ project.customer.name }}</span>
+        {% if project.customer %}<span class="text-gray-500">{{ project.customer.name }}</span>{% endif %}
     </div>
     <div class="flex items-center gap-2 flex-wrap">
         <a href="{% url 'projects:report_pdf' project.pk %}" class="btn btn-secondary" target="_blank">تقرير المشروع PDF</a>
-        {% if can_view_statements %}
+        {% if can_view_statements and project.customer %}
         <a href="{% url 'reports:partner_statement' project.customer.pk %}?project={{ project.pk }}" class="btn btn-secondary">كشف حساب العميل</a>
         {% endif %}
         <a href="{% url 'projects:edit' project.pk %}" class="btn btn-secondary">تعديل</a>
@@ -68,7 +69,8 @@
     </div>
 </div>
 
-<!-- Project details -->
+<!-- Project details (hidden when there is nothing to show) -->
+{% if has_details %}
 <div class="panel p-6 mb-6">
     <h3 class="font-semibold mb-4">تفاصيل المشروع</h3>
     <dl class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -96,20 +98,64 @@
     </div>
     {% endif %}
 </div>
+{% endif %}
 
 <!-- Tabs for related documents -->
 <div class="panel">
-    <div class="tabs">
-        <button class="tab active" data-tab="invoices">الفواتير</button>
-        <button class="tab" data-tab="bills">فواتير الموردين</button>
-        <button class="tab" data-tab="expenses">المصروفات</button>
-        <button class="tab" data-tab="advances">السلف</button>
-        <button class="tab" data-tab="attachments">المرفقات</button>
+    <div class="tabs tabs-scroll">
+        <button class="tab active" data-tab="expenses">المصروفات <span class="tab-count">{{ counts.expenses }}</span></button>
+        <button class="tab" data-tab="breakdown">حسب الحساب <span class="tab-count">{{ breakdown|length }}</span></button>
+        <button class="tab" data-tab="bills">فواتير الموردين <span class="tab-count">{{ counts.bills }}</span></button>
+        <button class="tab" data-tab="invoices">الفواتير <span class="tab-count">{{ counts.invoices }}</span></button>
+        <button class="tab" data-tab="advances">السلف <span class="tab-count">{{ counts.advances }}</span></button>
+        <button class="tab" data-tab="attachments">المرفقات <span class="tab-count">{{ counts.attachments }}</span></button>
         <button class="tab" data-tab="history">السجل</button>
     </div>
 
+    <!-- Expenses per account -->
+    <div id="tab-breakdown" class="tab-content p-4 hidden">
+        {% if breakdown %}
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>الحساب</th>
+                    <th class="text-left">العدد</th>
+                    <th class="text-left">مرحّل</th>
+                    <th class="text-left">مسودات</th>
+                    <th class="text-left">الإجمالي</th>
+                    <th class="w-40">النسبة</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in breakdown %}
+                <tr>
+                    <td><span class="font-mono">{{ r.account__code }}</span> {{ r.account__name }}</td>
+                    <td class="money">{{ r.n }}</td>
+                    <td class="money">{{ r.posted|amount }}</td>
+                    <td class="money text-gray-500">{% if r.draft %}{{ r.draft|amount }}{% else %}—{% endif %}</td>
+                    <td class="money font-semibold">{{ r.total|amount }}</td>
+                    <td><span class="bar"><span class="bar-fill" style="width: {{ r.pct }}%"></span></span> <span class="text-xs text-gray-500">{{ r.pct }}%</span></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr class="total-row">
+                    <td>الإجمالي</td>
+                    <td class="money">{{ breakdown_total.n }}</td>
+                    <td class="money">{{ breakdown_total.posted|amount }}</td>
+                    <td class="money">{{ breakdown_total.draft|amount }}</td>
+                    <td class="money">{{ breakdown_total.total|amount }}</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+        {% else %}
+        <p class="text-gray-500 text-sm">لا يوجد مصروفات</p>
+        {% endif %}
+    </div>
+
     <!-- Invoices tab -->
-    <div id="tab-invoices" class="tab-content p-4">
+    <div id="tab-invoices" class="tab-content p-4 hidden">
         <div class="mb-3"><a href="{% url 'invoicing:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ فاتورة للعميل</a></div>
         {% if invoices %}
         <table class="data-table">
@@ -185,33 +231,39 @@
     </div>
 
     <!-- Expenses tab -->
-    <div id="tab-expenses" class="tab-content p-4 hidden">
-        <div class="mb-3"><a href="{% url 'expenses:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ مصروف</a></div>
+    <div id="tab-expenses" class="tab-content p-4">
+        <div class="mb-3 page-actions">
+            <a href="{% url 'expenses:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ مصروف</a>
+            <a href="{% url 'expenses:import' %}?project={{ project.pk }}" class="btn btn-secondary btn-sm">استيراد من Excel</a>
+            <a href="{% url 'expenses:list' %}?project={{ project.pk }}" class="btn btn-secondary btn-sm">فتح في قائمة المصروفات</a>
+        </div>
         {% if expenses %}
         <table class="data-table">
             <thead>
                 <tr>
-                    <th>الرقم</th>
-                    <th>التاريخ</th>
+                    <th>الرقم / التاريخ</th>
                     <th>الحساب</th>
-                    <th>السلفة</th>
+                    <th>الوصف</th>
+                    <th>الوصل</th>
                     <th class="text-left">المبلغ</th>
                     <th>الحالة</th>
+                    <th>أدخله</th>
                 </tr>
             </thead>
             <tbody>
                 {% for exp in expenses %}
                 <tr>
-                    <td><a href="{% url 'expenses:detail' exp.pk %}" class="text-primary-600 hover:underline font-mono">{{ exp.expense_number }}</a></td>
-                    <td>{{ exp.date|date:"Y-m-d" }}</td>
-                    <td>{{ exp.account.name }}</td>
-                    <td>{% if exp.advance %}<a href="{% url 'advances:detail' exp.advance.pk %}" class="text-primary-600 hover:underline">{{ exp.advance.advance_number }}</a>{% else %}-{% endif %}</td>
-                    <td class="money">{{ exp.amount }}</td>
+                    <td class="whitespace-nowrap"><a href="{% url 'expenses:detail' exp.pk %}" class="text-primary-600 hover:underline font-mono">{{ exp.expense_number }}</a> <span class="text-xs text-gray-500">{{ exp.date|date:"Y-m-d" }}</span></td>
+                    <td class="font-mono whitespace-nowrap" title="{{ exp.account.code }} - {{ exp.account.name }}">{{ exp.account.code }}{% if exp.advance %} <span class="type-chip type-advance" title="{{ exp.advance.advance_number }}">سلفة</span>{% endif %}</td>
+                    <td class="cell-truncate" title="{{ exp.description }}">{{ exp.description }}</td>
+                    <td class="font-mono text-xs">{{ exp.receipt_number|default:"—" }}</td>
+                    <td class="money whitespace-nowrap">{{ exp.amount|amount }}</td>
                     <td>
                         {% if exp.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>
                         {% elif exp.status == 'draft' %}<span class="badge badge-draft">مسودة</span>
                         {% else %}<span class="badge badge-cancelled">ملغي</span>{% endif %}
                     </td>
+                    <td class="text-xs text-gray-600 whitespace-nowrap">{{ exp.created_by.get_full_name|default:"—" }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -273,7 +325,13 @@
 
 {% block extra_js %}
 <script>
-// Tab switching
+// Tab switching; opens on the expenses tab (or ?tab=...)
+function openTab(name) {
+    const tab = document.querySelector('.tab[data-tab="' + name + '"]') || document.querySelector('.tab');
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('hidden', c.id !== 'tab-' + tab.dataset.tab));
+}
+openTab('{{ active_tab|escapejs }}');
 document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', function() {
         // Remove active from all tabs

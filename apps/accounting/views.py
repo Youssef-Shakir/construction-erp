@@ -225,7 +225,7 @@ def entry_create(request):
             except PostingError as e:
                 messages.error(request, str(e))
     else:
-        form = JournalEntryForm(initial={'date': timezone.now().date()})
+        form = JournalEntryForm(initial={'date': timezone.localdate()})
         formset = JournalLineFormSet()
 
     return render(request, 'accounting/entry_form.html', {
@@ -275,7 +275,7 @@ def entry_reverse(request, pk):
         try:
             reversal = reverse_entry(
                 entry=entry,
-                date=timezone.now().date(),
+                date=timezone.localdate(),
                 user=request.user,
             )
             messages.success(request, f'تم إلغاء القيد. قيد الإلغاء: {reversal.entry_number}')
@@ -356,7 +356,7 @@ def income_statement(request):
     from apps.projects.models import Project
 
     form = TrialBalanceFilterForm(request.GET or None)
-    as_of_date = timezone.now().date()
+    as_of_date = timezone.localdate()
 
     if form.is_valid() and form.cleaned_data.get('as_of_date'):
         as_of_date = form.cleaned_data['as_of_date']
@@ -387,7 +387,7 @@ def income_statement(request):
 def balance_sheet(request):
     """Balance sheet report."""
     form = TrialBalanceFilterForm(request.GET or None)
-    as_of_date = timezone.now().date()
+    as_of_date = timezone.localdate()
 
     if form.is_valid() and form.cleaned_data.get('as_of_date'):
         as_of_date = form.cleaned_data['as_of_date']

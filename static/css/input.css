@@ -477,3 +477,60 @@
 .quick-form-actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
 .form-color { width: 4rem; height: 2.25rem; padding: 0.125rem; border: 1px solid #d1d5db; border-radius: 0.375rem; }
 .page-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* ---------- Filter bars, dense lists ---------- */
+.filter-form { @apply flex flex-wrap items-center gap-2; }
+.filter-date { @apply flex items-center gap-1 text-sm text-gray-600; }
+.filter-date .form-input { @apply w-36; }
+.cell-truncate { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.type-chip { @apply inline-block text-[11px] px-1.5 py-px rounded bg-gray-100 text-gray-700 align-middle; }
+.type-advance { @apply bg-purple-100 text-purple-700; }
+.dup-flag { @apply inline-block text-[11px] px-1.5 py-px rounded bg-yellow-100 text-yellow-800; }
+.data-table tfoot td { @apply px-4 py-2 font-semibold bg-gray-50 border-t border-gray-200; }
+.row-negative td { @apply bg-red-50; }
+.expense-table td, .expense-table th { @apply px-3; }
+
+/* ---------- Searchable select ---------- */
+.select-search { @apply mb-1 py-1.5; }
+.select-search-hint { @apply text-xs text-gray-500 mt-1; }
+
+/* ---------- Form actions with two submit buttons ---------- */
+.form-actions-main { @apply flex flex-wrap gap-2; }
+
+/* ---------- Review queue ---------- */
+.review-actions { @apply flex flex-wrap items-center justify-between gap-3 p-4 border-t border-gray-200 bg-gray-50; }
+.review-reject { @apply flex flex-1 items-center gap-2 min-w-[16rem] max-w-xl; }
+
+/* ---------- Owner's "waiting to be posted" card ---------- */
+.pending-card { @apply flex flex-wrap items-center gap-3 px-4 py-3 bg-white border border-gray-200 rounded-md; }
+.pending-card.has-items { @apply border-primary-500; }
+.pending-card-title { @apply text-base font-semibold text-gray-900; }
+.pending-card-note { @apply flex-1 text-sm text-gray-500 min-w-[12rem]; }
+
+/* ---------- Tabs with counts ---------- */
+.tabs-scroll { @apply overflow-x-auto whitespace-nowrap; }
+.tab-count { @apply inline-block min-w-[1.25rem] px-1 ms-1 text-[11px] leading-4 text-center rounded bg-gray-100 text-gray-600; }
+.tab.active .tab-count { @apply bg-primary-100 text-primary-700; }
+.bar { @apply inline-block w-24 h-1.5 bg-gray-100 align-middle; }
+.bar-fill { @apply block h-full bg-primary-500; }
+
+/* ---------- Phones: expense form and camera upload ---------- */
+@media (max-width: 639px) {
+  /* 16px inputs stop iOS from zooming into the field */
+  .expense-form .form-input, .expense-form .form-select, .upload-panel .form-input { font-size: 16px; }
+  .expense-form .form-input, .expense-form .form-select { @apply py-2.5; }
+  .expense-form .form-section { @apply p-3; }
+  .expense-form .money-input { @apply text-lg font-semibold; }
+  /* Save buttons stay reachable at the bottom of the screen */
+  .expense-form .form-actions { @apply sticky bottom-0 z-10 p-3; }
+  .expense-form .form-actions .btn, .form-actions-main { @apply flex-1; }
+  .form-actions-main .btn { @apply flex-1 py-2.5; }
+  /* Camera first, full width, big tap target */
+  .upload-panel .dropzone > p:first-child { @apply hidden; }
+  .upload-panel .dropzone .flex { @apply flex-col-reverse items-stretch; }
+  .upload-panel .dropzone .btn { @apply w-full py-3 text-base justify-center; }
+  .filter-form { @apply w-full; }
+  .filter-form .form-input, .filter-form .form-select { @apply w-full; }
+  .cell-truncate { max-width: 9rem; }
+}
+.money-input { direction: ltr; text-align: left; font-variant-numeric: tabular-nums; }

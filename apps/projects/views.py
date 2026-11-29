@@ -4,7 +4,10 @@ Views for projects app.
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db.models import Q
+from decimal import Decimal
+
+from django.db.models import Count, Q, Sum
+from django.db.models.functions import Coalesce
 from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django.template.loader import render_to_string
@@ -104,10 +107,33 @@ def project_detail(request, pk):
     project = get_object_or_404(Project.objects.select_related('customer'), pk=pk)
 
     # Get related documents
-    invoices = Invoice.objects.filter(project=project).select_related('customer').order_by('-date')
-    bills = Bill.objects.filter(project=project).select_related('supplier', 'account').order_by('-date')
-    expenses = Expense.objects.filter(project=project).select_related('account', 'advance').order_by('-date')
-    advances = CashAdvance.objects.filter(project=project).select_related('recipient').order_by('-date')
+    invoices = Invoice.objects.filter(project=project).select_related('customer', 'created_by').order_by('-date')
+    bills = Bill.objects.filter(project=project).select_related('supplier', 'account', 'created_by').order_by('-date')
+    expenses = (Expense.objects.filter(project=project)
+                .select_related('account', 'advance', 'created_by')
+                .order_by('-date', '-expense_number'))
+    advances = CashAdvance.objects.filter(project=project).select_related('recipient', 'created_by').order_by('-date')
+
+    # Expenses per account: posted vs still-draft (cancelled ignored)
+    breakdown = list(
+        expenses.exclude(status='cancelled').order_by()
+        .values('account__code', 'account__name')
+        .annotate(
+            posted=Coalesce(Sum('amount', filter=Q(status='posted')), Decimal('0')),
+            draft=Coalesce(Sum('amount', filter=Q(status='draft')), Decimal('0')),
+            n=Count('pk'),
+        )
+        .order_by('account__code')
+    )
+    breakdown_total = {
+        'posted': sum((r['posted'] for r in breakdown), Decimal('0')),
+        'draft': sum((r['draft'] for r in breakdown), Decimal('0')),
+        'n': sum(r['n'] for r in breakdown),
+    }
+    grand = breakdown_total['total'] = breakdown_total['posted'] + breakdown_total['draft']
+    for r in breakdown:
+        r['total'] = r['posted'] + r['draft']
+        r['pct'] = int(r['total'] * 100 / grand) if grand else 0
 
     # Get attachments
     content_type = ContentType.objects.get_for_model(Project)
@@ -131,6 +157,14 @@ def project_detail(request, pk):
         'bills': bills,
         'expenses': expenses,
         'advances': advances,
+        'counts': {
+            'invoices': invoices.count(), 'bills': bills.count(), 'expenses': expenses.count(),
+            'advances': advances.count(), 'attachments': attachments.count(),
+        },
+        'breakdown': breakdown,
+        'breakdown_total': breakdown_total,
+        'has_details': bool(project.start_date or project.end_date or project.budget or project.description),
+        'active_tab': request.GET.get('tab') or 'expenses',
         'content_type_id': content_type.pk,
         'object_id': project.pk,
         'attachments': attachments,
@@ -151,7 +185,7 @@ def project_report_pdf(request, pk):
     from apps.core.pdf import render_pdf
 
     project = get_object_or_404(Project.objects.select_related('customer'), pk=pk)
-    as_of_date = parse_date(request.GET.get('as_of_date', '')) or timezone.now().date()
+    as_of_date = parse_date(request.GET.get('as_of_date', '')) or timezone.localdate()
     statement = get_income_statement(as_of_date, project=project)
     return render_pdf(request, 'projects/project_report_pdf.html',
                       {'project': project, **statement},

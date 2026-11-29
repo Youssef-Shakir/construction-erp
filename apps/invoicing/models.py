@@ -122,7 +122,7 @@ class Invoice(AuditMixin, models.Model):
         """Check if invoice is overdue."""
         if self.is_paid:
             return False
-        return self.due_date < timezone.now().date()
+        return self.due_date < timezone.localdate()
 
     @property
     def payment_status(self):
@@ -318,7 +318,7 @@ class Bill(AuditMixin, models.Model):
         """Check if bill is overdue."""
         if self.is_paid:
             return False
-        return self.due_date < timezone.now().date()
+        return self.due_date < timezone.localdate()
 
     @property
     def payment_status(self):

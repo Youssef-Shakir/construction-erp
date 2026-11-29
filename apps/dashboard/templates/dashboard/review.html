@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}بانتظار الترحيل{% endblock %}
+{% block page_title %}بانتظار الترحيل ({{ rows|length }}){% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+    <form method="get" class="filter-form">
+        <select name="show" class="form-select w-40" aria-label="العرض">
+            <option value="pending" {% if show == 'pending' %}selected{% endif %}>بانتظار الترحيل</option>
+            <option value="rejected" {% if show == 'rejected' %}selected{% endif %}>أُعيدت للتصحيح</option>
+            <option value="all" {% if show == 'all' %}selected{% endif %}>كل المسودات</option>
+        </select>
+        <select name="kind" class="form-select w-40" aria-label="النوع">
+            <option value="">كل الأنواع</option>
+            {% for s in sources %}<option value="{{ s.key }}" {% if kind == s.key %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select>
+        <select name="user" class="form-select w-40" aria-label="أدخله">
+            <option value="">كل المستخدمين</option>
+            {% for u in users %}<option value="{{ u.pk }}" {% if user_id == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.get_full_name|default:u.email }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="btn btn-secondary btn-sm">تصفية</button>
+    </form>
+</div>
+
+<form method="post" action="{% url 'dashboard:review_action' %}?next={{ request.get_full_path|urlencode }}" class="panel" id="review-form">
+    {% csrf_token %}
+    {% if rows %}
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th class="w-8"><input type="checkbox" class="form-checkbox" data-check-all aria-label="تحديد الكل"></th>
+                <th>المستند / التاريخ</th>
+                <th>البيان</th>
+                <th>المشروع</th>
+                <th class="text-left">المبلغ</th>
+                <th>أدخله</th>
+                <th>ملاحظات</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr>
+                <td><input type="checkbox" name="selected" value="{{ r.key }}" class="form-checkbox" data-amount="{{ r.amount }}" aria-label="تحديد {{ r.number }}"></td>
+                <td class="whitespace-nowrap">
+                    <span class="type-chip">{{ r.label }}</span>
+                    <a href="{{ r.url }}" target="_blank" class="text-primary-600 hover:underline font-mono">{{ r.number }}</a>
+                    <span class="text-xs text-gray-500">{{ r.date|date:"Y-m-d" }}</span>
+                </td>
+                <td class="cell-truncate" title="{{ r.text }}">{{ r.text }}</td>
+                <td>{% if r.project %}<span title="{{ r.project.name }}">{{ r.project.code }}</span>{% else %}—{% endif %}</td>
+                <td class="money whitespace-nowrap">{{ r.amount|amount }}</td>
+                <td class="text-xs text-gray-600 whitespace-nowrap">{{ r.created_by.get_full_name|default:"—" }}</td>
+                <td class="text-xs">
+                    {% if r.duplicate %}<span class="dup-flag">مكرر؟</span>{% endif %}
+                    {% if r.shortfall %}<span class="block text-red-700">رصيد {{ r.shortfall.name }} سيصبح <span class="money">{{ r.shortfall.after|amount }}</span></span>{% endif %}
+                    {% if r.rejection %}<span class="block text-red-700" title="{{ r.rejection.reason }}">أُعيد: {{ r.rejection.reason|truncatechars:60 }}</span>{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="total-row">
+                <td></td>
+                <td colspan="3">المحدد: <span data-selected-count>0</span> من {{ rows|length }}</td>
+                <td class="money" data-selected-total>0</td>
+                <td colspan="2"></td>
+            </tr>
+        </tfoot>
+    </table>
+    <div class="review-actions">
+        <button type="submit" name="action" value="post" class="btn btn-primary"
+                onclick="return confirm('ترحيل المستندات المحددة؟ كل مستند يُرحّل بقيده الخاص.');">ترحيل المحدد</button>
+        <div class="review-reject">
+            <input type="text" name="reason" maxlength="500" class="form-input" placeholder="سبب الإعادة لمدخل البيانات (مطلوب للإعادة)">
+            <button type="submit" name="action" value="reject" class="btn btn-secondary">إعادة للتصحيح</button>
+        </div>
+    </div>
+    {% else %}
+    <p class="p-8 text-center text-gray-500">✓ لا يوجد ما ينتظر الترحيل</p>
+    {% endif %}
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var form = document.getElementById('review-form');
+    if (!form) return;
+    var boxes = form.querySelectorAll('input[name=selected]');
+    var all = form.querySelector('[data-check-all]');
+    var count = form.querySelector('[data-selected-count]');
+    var total = form.querySelector('[data-selected-total]');
+    var decimals = parseInt(document.body.getAttribute('data-money-decimals'), 10) || 0;
+    function update() {
+        var n = 0, sum = 0;
+        boxes.forEach(function (b) { if (b.checked) { n++; sum += parseFloat(b.dataset.amount) || 0; } });
+        if (count) count.textContent = n;
+        if (total) total.textContent = sum.toLocaleString('en-US', {minimumFractionDigits: decimals, maximumFractionDigits: decimals});
+        if (all) all.checked = n && n === boxes.length;
+    }
+    boxes.forEach(function (b) { b.addEventListener('change', update); });
+    if (all) all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); update(); });
+})();
+</script>
+{% endblock %}

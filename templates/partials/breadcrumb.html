@@ -1,7 +1,7 @@
-{#
+{% comment %}
 Breadcrumb navigation partial
 Usage: {% include "partials/breadcrumb.html" with items=breadcrumb_items %}
-#}
+{% endcomment %}
 {% if items %}
 <nav class="breadcrumb" aria-label="التنقل">
     {% for item in items %}

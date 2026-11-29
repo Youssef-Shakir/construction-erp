@@ -162,7 +162,7 @@ class ExpenseBatch(AuditMixin, models.Model):
 
         with transaction.atomic():
             if self.journal_entry:
-                reverse_entry(self.journal_entry, timezone.now().date(), user)
+                reverse_entry(self.journal_entry, timezone.localdate(), user)
 
             self.status = 'cancelled'
             self.save()
@@ -178,14 +178,27 @@ class Expense(AuditMixin, models.Model):
 
     Types (determined by fields):
     - Advance-linked: advance is set (credits Advances to PMs)
-    - Direct project: project is set, advance is null (credits Cash)
-    - Company: project is null, advance is null (credits Cash)
+    - Direct project: project is set, advance is null (credits Cash/Bank)
+    - Company: project is null, advance is null (credits Cash/Bank)
+
+    `paid_from` says where the money came from: the cash box, the bank, or an
+    employee's cash advance. It picks the credit account when posting.
     """
     STATUS_CHOICES = [
         ('draft', 'مسودة'),
         ('posted', 'مرحّل'),
         ('cancelled', 'ملغي'),
     ]
+    PAID_FROM_CASH = 'cash'
+    PAID_FROM_BANK = 'bank'
+    PAID_FROM_ADVANCE = 'advance'
+    PAID_FROM_CHOICES = [
+        (PAID_FROM_CASH, 'الصندوق (نقداً)'),
+        (PAID_FROM_BANK, 'البنك'),
+        (PAID_FROM_ADVANCE, 'سلفة موظف'),
+    ]
+    # Credit account per source (advance -> Advances to PMs control account)
+    PAID_FROM_ACCOUNT = {PAID_FROM_CASH: '1000', PAID_FROM_BANK: '1010', PAID_FROM_ADVANCE: '1200'}
 
     expense_number = models.CharField('رقم المصروف', max_length=50, unique=True, blank=True)
     date = models.DateField('التاريخ')
@@ -234,6 +247,9 @@ class Expense(AuditMixin, models.Model):
     )
     description = models.TextField('الوصف')
     receipt_number = models.CharField('رقم الوصل', max_length=50, blank=True)
+    paid_from = models.CharField(
+        'دُفع من', max_length=10, choices=PAID_FROM_CHOICES, default=PAID_FROM_CASH,
+    )
 
     # Amount fields
     amount = models.DecimalField('المبلغ', max_digits=18, decimal_places=2)
@@ -272,8 +288,15 @@ class Expense(AuditMixin, models.Model):
         super().save(*args, **kwargs)
 
     def clean(self):
-        if self.amount <= 0:
+        if self.amount is None or self.amount <= 0:
             raise ValidationError('المبلغ يجب أن يكون أكبر من صفر')
+
+        # An expense linked to an advance is always paid from it; "paid from
+        # advance" without picking the advance can't be posted.
+        if self.advance_id:
+            self.paid_from = self.PAID_FROM_ADVANCE
+        elif self.paid_from == self.PAID_FROM_ADVANCE:
+            raise ValidationError({'advance': 'اختر السلفة التي دُفع منها المصروف'})
 
         # An advance may fund expenses on any project, not only the project it
         # was issued for. If the expense doesn't specify its own project,
@@ -301,6 +324,18 @@ class Expense(AuditMixin, models.Model):
             return 'مشروع'
         else:
             return 'شركة'
+
+    @property
+    def credits_cash_account(self):
+        """Code of the cash/bank account this expense takes money from (None for advances)."""
+        if self.advance_id or self.paid_from == self.PAID_FROM_ADVANCE:
+            return None
+        return self.PAID_FROM_ACCOUNT.get(self.paid_from)
+
+    @property
+    def posted_by(self):
+        entry = self.effective_journal_entry
+        return entry.posted_by if entry else None
 
     @property
     def effective_journal_entry(self):
@@ -337,6 +372,9 @@ class Expense(AuditMixin, models.Model):
         if self.advance and self.advance.status != 'posted':
             raise PostingError('السلفة يجب أن تكون مرحّلة')
 
+        if self.paid_from == self.PAID_FROM_ADVANCE and not self.advance:
+            raise PostingError('اختر السلفة التي دُفع منها المصروف')
+
         if self.amount <= 0:
             raise PostingError('المبلغ يجب أن يكون أكبر من صفر')
 
@@ -349,22 +387,23 @@ class Expense(AuditMixin, models.Model):
                     f'المبلغ ({self.amount}) أكبر من المتبقي في السلفة ({self.advance.remaining})'
                 )
 
-        # Get accounts
+        # Credit side: Advances to PMs (partner = employee), Bank or Cash
+        source = self.PAID_FROM_ADVANCE if self.advance else self.paid_from
         try:
-            if self.advance:
-                credit_account = Account.objects.get(code='1200')  # Advances to PMs
-                credit_partner = self.advance.recipient
-            else:
-                credit_account = Account.objects.get(code='1000')  # Cash
-                credit_partner = None
+            credit_account = Account.objects.get(code=self.PAID_FROM_ACCOUNT.get(source, '1000'))
         except Account.DoesNotExist:
             raise PostingError('الحسابات المطلوبة غير موجودة')
+        credit_partner = self.advance.recipient if self.advance else None
 
-        # Get journal
-        try:
-            journal = Journal.objects.get(code='CASH')
-        except Journal.DoesNotExist:
-            raise PostingError('يومية النقدية غير موجودة')
+        # Bank-paid expenses go to the bank journal when there is one
+        journal = None
+        if source == self.PAID_FROM_BANK:
+            journal = Journal.objects.filter(code='BANK', is_active=True).first()
+        if journal is None:
+            try:
+                journal = Journal.objects.get(code='CASH')
+            except Journal.DoesNotExist:
+                raise PostingError('يومية النقدية غير موجودة')
 
         with transaction.atomic():
             lines = [

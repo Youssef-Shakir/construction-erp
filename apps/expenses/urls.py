@@ -10,6 +10,7 @@ urlpatterns = [
     # Expenses
     path('', views.expense_list, name='list'),
     path('new/', views.expense_create, name='create'),
+    path('import/', views.expense_import, name='import'),
     path('<int:pk>/', views.expense_detail, name='detail'),
     path('<int:pk>/edit/', views.expense_edit, name='edit'),
     path('<int:pk>/post/', views.expense_post, name='post'),

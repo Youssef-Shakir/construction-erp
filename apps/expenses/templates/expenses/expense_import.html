@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}استيراد مصروفات من Excel{% endblock %}
+{% block page_title %}استيراد مصروفات من Excel{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb">
+    <a href="{% url 'dashboard:home' %}">الرئيسية</a>
+    <span class="separator">/</span>
+    <a href="{% url 'expenses:list' %}">المصروفات</a>
+    <span class="separator">/</span>
+    <span class="current">استيراد</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl space-y-4">
+    <div class="panel p-4 text-sm text-gray-700">
+        <p>ملف Excel ‎(.xlsx) فيه الأعمدة:
+            {% for c in columns %}<strong>{{ c }}</strong>{% if not forloop.last %}، {% endif %}{% endfor %}.
+            كل صف يصبح <strong>مصروفاً مسودة</strong> على المشروع المختار، ولا يُرحَّل شيء حتى يعتمده المدير.</p>
+        <p class="mt-1 text-gray-500">"نوع المصاريف" يُطابَق مع اسم أو رمز حساب المصروف؛ إن لم يطابق يُستخدم الحساب الافتراضي.
+            إذا كان في الملف خطأ في أي صف لا يُستورد أي صف.</p>
+        <a href="?template=1" class="inline-block mt-2 text-primary-600 hover:underline">تنزيل نموذج فارغ</a>
+    </div>
+
+    <form method="post" enctype="multipart/form-data" class="form-card">
+        {% csrf_token %}
+        <div class="form-section">
+            {% if form.non_field_errors %}{% for err in form.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}{% endif %}
+            <div class="form-grid">
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.file.id_for_label }}">{{ form.file.label }} <span class="text-red-500">*</span></label>
+                    {{ form.file }}
+                    {% if form.file.errors %}<p class="form-error">{{ form.file.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.project.id_for_label }}">{{ form.project.label }} <span class="text-red-500">*</span></label>
+                    {{ form.project }}
+                    {% if form.project.errors %}<p class="form-error">{{ form.project.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.default_account.id_for_label }}">{{ form.default_account.label }}</label>
+                    {{ form.default_account }}
+                    <p class="text-xs text-gray-500 mt-1">{{ form.default_account.help_text }}</p>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.default_date.id_for_label }}">{{ form.default_date.label }}</label>
+                    {{ form.default_date }}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.paid_from.id_for_label }}">{{ form.paid_from.label }}</label>
+                    {{ form.paid_from }}
+                </div>
+                <div class="form-group" data-advance-group>
+                    <label class="form-label" for="{{ form.advance.id_for_label }}">{{ form.advance.label }}</label>
+                    {{ form.advance }}
+                    {% if form.advance.errors %}<p class="form-error">{{ form.advance.errors.0 }}</p>{% endif %}
+                </div>
+                <label class="flex items-center gap-2 text-sm sm:col-span-2">
+                    {{ form.skip_duplicates }} {{ form.skip_duplicates.label }}
+                    <span class="text-xs text-gray-500">(نفس رقم الوصل والمبلغ والتاريخ موجود مسبقاً أو مكرر في الملف)</span>
+                </label>
+            </div>
+        </div>
+        <div class="form-actions">
+            <a href="{% url 'expenses:list' %}" class="btn btn-secondary">إلغاء</a>
+            <button type="submit" class="btn btn-primary">استيراد كمسودات</button>
+        </div>
+    </form>
+
+    {% if result %}
+    <div class="panel">
+        {% for err in result.errors %}<div class="notice notice-error m-3">{{ err }}</div>{% endfor %}
+        {% if result.row_errors %}
+        <div class="notice notice-error m-3">لم يُستورد شيء: صحّح الصفوف التالية في الملف ثم أعد المحاولة.</div>
+        {% elif result.created %}
+        <div class="notice notice-success m-3">تم إنشاء {{ result.created|length }} مصروف كمسودات.
+            {% if result.duplicates %}راجع الصفوف المكررة أدناه.{% endif %}</div>
+        {% endif %}
+        {% if result.rows %}
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>الصف</th><th>رقم الوصل</th><th>التاريخ</th><th>نوع المصاريف</th><th>الحساب</th>
+                    <th class="text-left">المبلغ</th><th>النتيجة</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in result.rows %}
+                {% if row.errors or row.duplicate_of or not result.created %}
+                <tr>
+                    <td>{{ row.line }}</td>
+                    <td class="font-mono">{{ row.receipt_number|default:"—" }}</td>
+                    <td class="whitespace-nowrap">{{ row.date|date:"Y-m-d"|default:"—" }}</td>
+                    <td>{{ row.kind }}</td>
+                    <td class="font-mono" title="{{ row.account.name }}">{{ row.account.code|default:"—" }}</td>
+                    <td class="money">{{ row.amount|amount }}</td>
+                    <td class="text-xs">
+                        {% for e in row.errors %}<span class="block text-red-700">{{ e }}</span>{% endfor %}
+                        {% if row.duplicate_of %}<span class="block text-yellow-800">مكرر مع {{ row.duplicate_of|join:"، " }}{% if row.skipped %} - تم التخطي{% endif %}</span>{% endif %}
+                        {% if row.expense %}<a href="{% url 'expenses:detail' row.expense.pk %}" class="text-primary-600 hover:underline font-mono">{{ row.expense.expense_number }}</a>{% endif %}
+                    </td>
+                </tr>
+                {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

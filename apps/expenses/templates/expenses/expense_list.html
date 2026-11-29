@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}المصروفات{% endblock %}
 {% block page_title %}المصروفات{% endblock %}
@@ -6,87 +7,97 @@
 {% block content %}
 <div>
     <!-- Filter bar -->
-    <div class="filter-bar mb-4">
-        <form method="get" class="flex items-center gap-4">
-            <input type="text" name="q" value="{{ query }}"
-                   placeholder="بحث..."
-                   class="form-input w-48">
-            <select name="status" class="form-select w-32">
+    <div class="filter-bar">
+        <form method="get" class="filter-form">
+            <input type="search" name="q" value="{{ query }}" placeholder="بحث: رقم، وصف، رقم وصل..." class="form-input w-56">
+            <select name="project" class="form-select w-48" aria-label="المشروع">
+                <option value="">كل المشاريع</option>
+                <option value="none" {% if project_id == 'none' %}selected{% endif %}>بدون مشروع (الشركة)</option>
+                {% for p in projects %}
+                <option value="{{ p.pk }}" {% if project_id == p.pk|stringformat:"d" %}selected{% endif %}>{{ p.code }} - {{ p.name }}</option>
+                {% endfor %}
+            </select>
+            <label class="filter-date">من <input type="date" name="date_from" value="{{ date_from }}" class="form-input"></label>
+            <label class="filter-date">إلى <input type="date" name="date_to" value="{{ date_to }}" class="form-input"></label>
+            <select name="status" class="form-select w-28" aria-label="الحالة">
                 <option value="">كل الحالات</option>
                 <option value="draft" {% if status == 'draft' %}selected{% endif %}>مسودة</option>
                 <option value="posted" {% if status == 'posted' %}selected{% endif %}>مرحّل</option>
                 <option value="cancelled" {% if status == 'cancelled' %}selected{% endif %}>ملغي</option>
             </select>
-            <select name="type" class="form-select w-32">
+            <select name="type" class="form-select w-28" aria-label="النوع">
                 <option value="">كل الأنواع</option>
                 <option value="advance" {% if expense_type == 'advance' %}selected{% endif %}>سلفة</option>
                 <option value="project" {% if expense_type == 'project' %}selected{% endif %}>مشروع</option>
                 <option value="company" {% if expense_type == 'company' %}selected{% endif %}>شركة</option>
             </select>
-            <button type="submit" class="btn btn-secondary btn-sm">بحث</button>
+            <label class="flex items-center gap-1 text-sm text-gray-600">
+                <input type="checkbox" name="mine" value="1" class="form-checkbox" {% if mine %}checked{% endif %}> أدخلتُها
+            </label>
+            <button type="submit" class="btn btn-secondary btn-sm">تصفية</button>
+            {% if request.GET %}<a href="{% url 'expenses:list' %}" class="text-sm text-gray-500 hover:underline">مسح</a>{% endif %}
         </form>
-        <a href="{% url 'expenses:create' %}" class="btn btn-primary btn-sm">+ مصروف جديد</a>
+        <div class="page-actions">
+            <a href="?{{ export_query }}{% if export_query %}&{% endif %}export=xlsx" class="btn btn-secondary btn-sm">تصدير Excel</a>
+            <a href="{% url 'expenses:import' %}" class="btn btn-secondary btn-sm">استيراد</a>
+            <a href="{% url 'expenses:create' %}" class="btn btn-primary btn-sm">+ مصروف جديد</a>
+        </div>
     </div>
 
-    <!-- Expenses table -->
     <div class="panel">
         {% if expenses %}
-        <table class="data-table">
+        <table class="data-table expense-table">
             <thead>
                 <tr>
-                    <th>الرقم</th>
-                    <th>التاريخ</th>
-                    <th>النوع</th>
+                    <th>الرقم / التاريخ</th>
                     <th>المشروع</th>
                     <th>الحساب</th>
                     <th>الوصف</th>
-                    <th>رقم الوصل</th>
+                    <th>الوصل</th>
                     <th class="text-left">المبلغ</th>
                     <th>الحالة</th>
+                    <th>أدخله / رحّله</th>
                 </tr>
             </thead>
             <tbody>
                 {% for expense in expenses %}
                 <tr>
-                    <td>
-                        <a href="{% url 'expenses:detail' expense.pk %}" class="text-primary-600 hover:underline font-mono">
-                            {{ expense.expense_number }}
-                        </a>
+                    <td class="whitespace-nowrap">
+                        <a href="{% url 'expenses:detail' expense.pk %}" class="text-primary-600 hover:underline font-mono">{{ expense.expense_number }}</a>
+                        <span class="text-gray-500 text-xs">{{ expense.date|date:"Y-m-d" }}</span>
                     </td>
-                    <td>{{ expense.date|date:"Y-m-d" }}</td>
-                    <td>
-                        <span class="text-xs px-2 py-0.5 rounded
-                            {% if expense.advance %}bg-purple-100 text-purple-700
-                            {% elif expense.project %}bg-blue-100 text-blue-700
-                            {% else %}bg-gray-100 text-gray-700{% endif %}">
-                            {{ expense.expense_type }}
-                        </span>
-                    </td>
-                    <td>
+                    <td class="whitespace-nowrap">
                         {% if expense.project %}
-                        <a href="{% url 'projects:detail' expense.project.pk %}" class="text-primary-600 hover:underline">
-                            {{ expense.project.code }}
-                        </a>
-                        {% else %}
-                        <span class="text-gray-400">-</span>
-                        {% endif %}
+                        <a href="{% url 'projects:detail' expense.project.pk %}" class="text-primary-600 hover:underline" title="{{ expense.project.name }}">{{ expense.project.code }}</a>
+                        {% else %}<span class="text-gray-400" title="مصروف على الشركة">—</span>{% endif %}
+                        {% if expense.advance %}<span class="type-chip type-advance" title="سلفة {{ expense.advance.advance_number }}">سلفة</span>{% elif expense.paid_from == 'bank' %}<span class="type-chip" title="دُفع من البنك">بنك</span>{% endif %}
                     </td>
-                    <td>{{ expense.account.name }}</td>
-                    <td class="max-w-xs truncate">{{ expense.description }}</td>
-                    <td class="font-mono text-xs">{{ expense.receipt_number|default:"—" }}</td>
-                    <td class="money">{{ expense.amount }}</td>
+                    <td class="whitespace-nowrap font-mono" title="{{ expense.account.code }} - {{ expense.account.name }}">{{ expense.account.code }}</td>
+                    <td class="cell-truncate" title="{{ expense.description }}">{{ expense.description }}</td>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        {{ expense.receipt_number|default:"—" }}
+                        {% if expense.pk in duplicates %}<span class="dup-flag" title="مصروف آخر بنفس رقم الوصل والمبلغ والتاريخ - قد يكون مكرراً">مكرر؟</span>{% endif %}
+                    </td>
+                    <td class="money whitespace-nowrap">{{ expense.amount|amount }}</td>
                     <td>
-                        {% if expense.status == 'draft' %}
-                        <span class="badge badge-draft">مسودة</span>
-                        {% elif expense.status == 'posted' %}
-                        <span class="badge badge-posted">مرحّل</span>
-                        {% else %}
-                        <span class="badge badge-cancelled">ملغي</span>
-                        {% endif %}
+                        {% if expense.status == 'draft' %}<span class="badge badge-draft">مسودة</span>
+                        {% elif expense.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>
+                        {% else %}<span class="badge badge-cancelled">ملغي</span>{% endif %}
+                    </td>
+                    <td class="text-xs text-gray-600 whitespace-nowrap">
+                        {{ expense.created_by.get_full_name|default:"—" }}
+                        {% if expense.posted_by %}<span class="block text-gray-400">{{ expense.posted_by.get_full_name }}</span>{% endif %}
                     </td>
                 </tr>
                 {% endfor %}
             </tbody>
+            <tfoot>
+                <tr class="total-row">
+                    <td colspan="5">الإجمالي ({{ summary.count }} مصروف{% if status != 'cancelled' %}، بدون الملغي{% endif %})</td>
+                    <td class="money whitespace-nowrap">{{ summary.total|amount }}</td>
+                    <td colspan="2"></td>
+                </tr>
+            </tfoot>
         </table>
 
         {% if page_obj.has_other_pages %}

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}حركة الصندوق{% endblock %}
+{% block page_title %}حركة الصندوق والبنك{% endblock %}
+
+{% block content %}
+{% include "payments/_cash_balances.html" %}
+<div class="filter-bar">
+    <form method="get" class="filter-form">
+        {{ form.account }}
+        <label class="filter-date">من {{ form.date_from }}</label>
+        <label class="filter-date">إلى {{ form.date_to }}</label>
+        <button type="submit" class="btn btn-secondary btn-sm">عرض</button>
+    </form>
+    {% if can_fund %}
+    <div class="page-actions">
+        <a href="{% url 'payments:funding_create' %}" class="btn btn-primary btn-sm">+ تمويل من المالك</a>
+    </div>
+    {% endif %}
+</div>
+
+<div class="financial-strip my-4">
+    <div class="financial-strip-item"><div class="financial-strip-label">رصيد أول المدة ({{ date_from|date:"Y-m-d" }})</div><div class="financial-strip-value money">{{ opening|amount }}</div></div>
+    <div class="financial-strip-item"><div class="financial-strip-label">داخل</div><div class="financial-strip-value money text-green-600">{{ total_in|amount }}</div></div>
+    <div class="financial-strip-item"><div class="financial-strip-label">خارج</div><div class="financial-strip-value money text-red-600">{{ total_out|amount }}</div></div>
+    <div class="financial-strip-item"><div class="financial-strip-label">رصيد آخر المدة ({{ date_to|date:"Y-m-d" }})</div><div class="financial-strip-value money {% if closing < 0 %}text-red-600{% endif %}">{{ closing|amount }}</div></div>
+</div>
+
+<div class="panel">
+    {% if not account %}
+    <p class="p-8 text-center text-gray-500">الحساب غير موجود في دليل الحسابات</p>
+    {% elif rows %}
+    <table class="data-table">
+        <thead>
+            <tr><th>التاريخ</th><th>القيد / المستند</th><th>البيان</th><th>المشروع</th>
+                <th class="text-left">داخل</th><th class="text-left">خارج</th><th class="text-left">الرصيد</th><th>رحّله</th></tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr {% if r.negative %}class="row-negative"{% endif %}>
+                <td class="whitespace-nowrap">{{ r.line.entry.date|date:"Y-m-d" }}</td>
+                <td class="whitespace-nowrap font-mono text-xs">
+                    <a href="{% url 'accounting:entry_detail' r.line.entry.pk %}" class="text-primary-600 hover:underline">{{ r.line.entry.entry_number }}</a>
+                    {% if r.line.entry.reference %}<span class="text-gray-500">{{ r.line.entry.reference }}</span>{% endif %}
+                </td>
+                <td class="cell-truncate" title="{{ r.line.entry.memo }}">{{ r.line.description|default:r.line.entry.memo }}</td>
+                <td>{{ r.line.project.code|default:"" }}</td>
+                <td class="money text-green-700">{% if r.line.debit %}{{ r.line.debit|amount }}{% endif %}</td>
+                <td class="money text-red-700">{% if r.line.credit %}{{ r.line.credit|amount }}{% endif %}</td>
+                <td class="money font-semibold">{{ r.balance|amount }}</td>
+                <td class="text-xs text-gray-600">{{ r.line.entry.posted_by.get_full_name|default:"" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="total-row"><td colspan="4">المجموع</td><td class="money">{{ total_in|amount }}</td><td class="money">{{ total_out|amount }}</td><td class="money">{{ closing|amount }}</td><td></td></tr>
+        </tfoot>
+    </table>
+    {% else %}
+    <p class="p-8 text-center text-gray-500">لا توجد حركة في هذه الفترة</p>
+    {% endif %}
+</div>
+{% endblock %}

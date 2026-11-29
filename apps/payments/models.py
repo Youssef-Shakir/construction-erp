@@ -20,6 +20,28 @@ from apps.accounting.models import Journal, JournalEntry, Account
 from apps.accounting.posting import create_journal_entry, reverse_entry, PostingError, locked_document
 
 
+CASH_BANK_CODES = ('1000', '1010')
+OWNER_ACCOUNT_CODE = '3200'   # جاري المالك
+
+
+def cash_journal_for(account):
+    """
+    The cash/bank journal whose default account is `account` (so bank
+    movements land in the bank journal), else the cash journal.
+    """
+    cash_like = Journal.objects.filter(is_active=True, type__in=['cash', 'bank'])
+    journal = (
+        cash_like.filter(
+            models.Q(default_debit_account=account) | models.Q(default_credit_account=account)
+        ).order_by('code').first()
+        or cash_like.filter(type='bank' if account.code == '1010' else 'cash').order_by('code').first()
+        or cash_like.filter(type='cash').order_by('code').first()
+    )
+    if journal is None:
+        raise PostingError('يومية النقدية غير موجودة')
+    return journal
+
+
 class Payment(AuditMixin, models.Model):
     """
     Payment record (inbound or outbound).
@@ -136,17 +158,7 @@ class Payment(AuditMixin, models.Model):
         except Account.DoesNotExist:
             raise PostingError('الحسابات المطلوبة غير موجودة')
 
-        # Journal: the cash/bank journal whose default account is the payment
-        # account (so bank payments land in the bank journal), else the cash one.
-        cash_like = Journal.objects.filter(is_active=True, type__in=['cash', 'bank'])
-        journal = (
-            cash_like.filter(
-                models.Q(default_debit_account=self.account) | models.Q(default_credit_account=self.account)
-            ).order_by('code').first()
-            or cash_like.filter(type='cash').order_by('code').first()
-        )
-        if journal is None:
-            raise PostingError('يومية النقدية غير موجودة')
+        journal = cash_journal_for(self.account)
 
         with transaction.atomic():
             if self.direction == 'inbound':
@@ -269,3 +281,108 @@ class PaymentAllocation(models.Model):
         doc_total = doc_allocations['total'] or Decimal('0.00')
         if doc_total + self.amount > self.document.amount:
             raise ValidationError('إجمالي التخصيصات يتجاوز مبلغ المستند')
+
+
+class OwnerFunding(AuditMixin, models.Model):
+    """
+    Money the owner puts into the company's cash box or bank account
+    ("تمويل من المالك").
+
+    Posting:
+    - Debit: Cash or Bank (the account that received the money)
+    - Credit: 3200 Owner's current account (جاري المالك)
+    """
+    STATUS_CHOICES = [
+        ('draft', 'مسودة'),
+        ('posted', 'مرحّل'),
+        ('cancelled', 'ملغي'),
+    ]
+
+    funding_number = models.CharField('رقم التمويل', max_length=50, unique=True, blank=True)
+    date = models.DateField('التاريخ')
+    account = models.ForeignKey(
+        Account,
+        on_delete=models.PROTECT,
+        related_name='owner_fundings',
+        verbose_name='أُودع في',
+        help_text='الصندوق أو البنك',
+    )
+    amount = models.DecimalField('المبلغ', max_digits=18, decimal_places=2)
+    currency = models.CharField('العملة', max_length=3, default='SAR')
+    amount_base = models.DecimalField('المبلغ الأساسي', max_digits=18, decimal_places=2)
+    memo = models.CharField('البيان', max_length=255, blank=True)
+    status = models.CharField('الحالة', max_length=20, choices=STATUS_CHOICES, default='draft')
+
+    journal_entry = models.OneToOneField(
+        JournalEntry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='owner_funding',
+        verbose_name='القيد المحاسبي',
+    )
+
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = 'تمويل من المالك'
+        verbose_name_plural = 'تمويلات المالك'
+        ordering = ['-date', '-funding_number']
+
+    def __str__(self):
+        return f'{self.funding_number} - {self.amount}'
+
+    def save(self, *args, **kwargs):
+        if not self.funding_number:
+            self.funding_number = next_document_number('OWN', OwnerFunding, 'funding_number')
+        if not self.amount_base:
+            self.amount_base = self.amount
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        if self.amount is None or self.amount <= 0:
+            raise ValidationError('المبلغ يجب أن يكون أكبر من صفر')
+        if self.account_id and self.account.code not in CASH_BANK_CODES:
+            raise ValidationError({'account': 'اختر الصندوق أو البنك'})
+
+    @locked_document
+    def post(self, user=None):
+        if self.status != 'draft':
+            raise PostingError('يمكن ترحيل المسودات فقط')
+        if self.amount <= 0:
+            raise PostingError('المبلغ يجب أن يكون أكبر من صفر')
+        try:
+            owner_account = Account.objects.get(code=OWNER_ACCOUNT_CODE)
+        except Account.DoesNotExist:
+            raise PostingError('حساب جاري المالك (3200) غير موجود في دليل الحسابات')
+
+        journal = cash_journal_for(self.account)
+        with transaction.atomic():
+            entry = create_journal_entry(
+                journal=journal,
+                date=self.date,
+                lines=[
+                    {'account': self.account, 'debit': self.amount,
+                     'description': f'تمويل من المالك {self.funding_number}'},
+                    {'account': owner_account, 'credit': self.amount,
+                     'description': self.memo[:100] or 'تمويل من المالك'},
+                ],
+                reference=self.funding_number,
+                memo=self.memo or 'تمويل من المالك',
+                user=user,
+                auto_post=True,
+            )
+            self.journal_entry = entry
+            self.status = 'posted'
+            self.save()
+        return entry
+
+    @locked_document
+    def cancel(self, user=None):
+        if self.status != 'posted':
+            raise PostingError('يمكن إلغاء المستندات المرحّلة فقط')
+        with transaction.atomic():
+            if self.journal_entry:
+                reverse_entry(self.journal_entry, self.date, user)
+            self.status = 'cancelled'
+            self.save()

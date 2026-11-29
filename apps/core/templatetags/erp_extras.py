@@ -73,10 +73,27 @@ def can_delete_attachment(context, attachment):
 
 @register.filter(name='amount')
 def amount(value):
-    """Money with exactly two decimals and thousand separators: 1,234.50"""
+    """
+    Money with thousand separators and the company currency's decimals:
+    1,234.50 - or 1,235 for IQD (no fils).
+    """
+    from apps.core.money import format_money
     if value is None or value == '':
-        return '0.00'
+        value = 0
     try:
-        return thousands(Decimal(str(value)).quantize(Decimal('0.01')))
+        Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return value
+    return format_money(value)
+
+
+@register.filter(name='money_input')
+def money_input(value):
+    """Value for an amount <input>: '1500' (IQD) / '1500.50' - no grouping."""
+    from apps.core.money import money_decimals
+    if value is None or value == '':
+        return ''
+    try:
+        return format(Decimal(str(value)), f'.{money_decimals()}f')
     except (InvalidOperation, TypeError, ValueError):
         return value

@@ -46,7 +46,7 @@
                         {{ project.name }}
                     </a>
                 </td>
-                <td>{{ project.customer.name }}</td>
+                <td>{{ project.customer.name|default:"—" }}</td>
                 <td>
                     {% if project.status == 'active' %}
                     <span class="badge badge-posted">نشط</span>

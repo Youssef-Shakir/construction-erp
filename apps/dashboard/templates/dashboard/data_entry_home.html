@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}الرئيسية{% endblock %}
+{% block page_title %}الرئيسية{% endblock %}
+
+{% block content %}
+<div class="home">
+    <div class="home-hello">
+        <h2>{{ greeting }}{% if user.first_name %}، {{ user.first_name }}{% endif %}</h2>
+        <p>{{ today_text }}{% if entered_today %} · أدخلت اليوم {{ entered_today }} مصروف{% endif %}</p>
+    </div>
+
+    <section>
+        <h3 class="home-title">إضافة</h3>
+        <div class="home-actions">
+            <a href="{% url 'expenses:create' %}" class="home-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
+                <span>مصروف</span>
+            </a>
+            <a href="{% url 'expenses:import' %}" class="home-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0 0l-4-4m4 4l4-4"/></svg>
+                <span>استيراد من Excel</span>
+            </a>
+            <a href="{% url 'bills:create' %}" class="home-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                <span>فاتورة مورد</span>
+            </a>
+            <a href="{% url 'advances:create' %}" class="home-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                <span>سلفة</span>
+            </a>
+            <a href="{% url 'core:scan_inbox' %}" class="home-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.66-.9l.82-1.2A2 2 0 0110.07 4h3.86a2 2 0 011.66.9l.82 1.2a2 2 0 001.66.9H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
+                <span>صوّر إيصالاً</span>
+            </a>
+            <a href="{% url 'expenses:list' %}?mine=1" class="home-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+                <span>كل ما أدخلته</span>
+            </a>
+        </div>
+    </section>
+
+    <section>
+        <h3 class="home-title">أُعيدت إليك للتصحيح{% if rejected %} ({{ rejected|length }}){% endif %}</h3>
+        <div class="home-panel">
+            {% for r in rejected %}
+            <a href="{{ r.url }}" class="row-link">
+                <span class="todo-mark todo-danger"></span>
+                <span class="row-main">
+                    <span class="row-title">{{ r.label }} {{ r.number }} — {{ r.text|truncatechars:60 }}</span>
+                    <span class="row-sub">السبب: {{ r.rejection.reason }} · {{ r.rejection.rejected_by.get_full_name|default:"المدير" }}، منذ {{ r.rejection.rejected_at|timesince }}</span>
+                </span>
+                <span class="row-amount money">{{ r.amount|amount }}</span>
+            </a>
+            {% empty %}
+            <p class="home-empty">✓ لا يوجد شيء أُعيد إليك</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section>
+        <h3 class="home-title">مسوداتي بانتظار الاعتماد ({{ drafts_count }})</h3>
+        <div class="home-panel">
+            {% for r in drafts %}
+            <a href="{{ r.url }}" class="row-link">
+                <span class="row-main">
+                    <span class="row-title">{{ r.label }} {{ r.number }} — {{ r.text|truncatechars:60 }}</span>
+                    <span class="row-sub">{{ r.date|date:"Y-m-d" }}{% if r.project %} · {{ r.project.code }}{% endif %}{% if r.duplicate %} · <span class="chip">مكرر؟</span>{% endif %}</span>
+                </span>
+                <span class="row-amount money">{{ r.amount|amount }}</span>
+            </a>
+            {% empty %}
+            <p class="home-empty">لا توجد مسودات - ابدأ من الأزرار في الأعلى</p>
+            {% endfor %}
+        </div>
+    </section>
+</div>
+{% endblock %}

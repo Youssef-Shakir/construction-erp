@@ -1,5 +1,5 @@
 {% load erp_extras %}
-{#
+{% comment %}
 Attachment tab - include in document detail tabs.
 Required context: content_type_id, object_id, attachments
 
@@ -9,7 +9,7 @@ Three ways to add files:
      can be merged into ONE PDF (multi-page receipts, contracts)
   3. "From scan inbox" - files the office scanner dropped into the scan
      folder (imported by `manage.py import_scans`) or uploaded to the inbox
-#}
+{% endcomment %}
 {% attachment_accept as accept %}
 {% can_manage_inbox as manage_inbox %}
 <div class="space-y-4">

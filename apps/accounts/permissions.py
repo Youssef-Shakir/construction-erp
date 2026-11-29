@@ -33,6 +33,16 @@ def is_data_entry(user):
     return user.groups.filter(name='DataEntry').exists()
 
 
+def is_data_entry_only(user):
+    """Data entry clerk without any higher role: drafts + attachments only."""
+    return is_data_entry(user) and not (is_business_manager(user) or is_accountant(user))
+
+
+def can_review_drafts(user):
+    """The bulk review / post queue is for the owner (business manager / admin)."""
+    return is_business_manager(user)
+
+
 def can_post_document(user):
     """Check if user can post documents (create journal entries)."""
     return is_business_manager(user) or is_accountant(user)

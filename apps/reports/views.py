@@ -20,7 +20,7 @@ from .statements import (
 
 def _filters(request):
     """Dates and optional project from the query string (default: this year)."""
-    today = timezone.now().date()
+    today = timezone.localdate()
     date_from = parse_date(request.GET.get('from', '') or '')
     date_to = parse_date(request.GET.get('to', '') or '')
     if 'from' not in request.GET:
@@ -58,7 +58,7 @@ def statement_index(request):
     return render(request, 'reports/statement_index.html', {
         'partners': partners,
         'partner_type': partner_type,
-        'today': timezone.now().date(),
+        'today': timezone.localdate(),
     })
 
 

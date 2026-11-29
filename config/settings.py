@@ -76,6 +76,8 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'apps.core.context_processors.money',
+                'apps.core.context_processors.nav',
             ],
         },
     },
@@ -118,7 +120,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Internationalization - Arabic RTL
 LANGUAGE_CODE = 'ar'
-TIME_ZONE = 'Asia/Riyadh'
+TIME_ZONE = 'Asia/Baghdad'
 USE_I18N = True
 USE_TZ = True
 

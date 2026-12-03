@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
-from apps.accounts.permissions import can_post_document, posting_permission_required
+from apps.accounts.permissions import NOT_YOUR_DRAFT, can_edit_document, can_post_document, posting_permission_required
 from apps.accounting.posting import PostingError
 from apps.advances.models import CashAdvance
 from apps.core.models import Attachment
@@ -28,8 +28,9 @@ from apps.payments.services import shortfall_for, warn_negative_cash
 from .models import Expense, ExpenseBatch, PaperReceipt
 from .forms import ExpenseForm, ExpenseImportForm, ExpenseSplitForm, ExpenseTransferForm, PaperReceiptForm
 from .services import (
-    IMPORT_COLUMNS, duplicate_ids, export_expenses, find_duplicates, import_expenses,
-    import_template, split_cost, totals as expense_totals,
+    IMPORT_COLUMNS, ImportResult, ImportRow, apply_choices, create_imported, duplicate_ids,
+    expense_accounts, export_expenses, find_duplicates, import_template, prepare_import, split_cost,
+    totals as expense_totals,
 )
 
 
@@ -207,6 +208,9 @@ def expense_edit(request, pk):
     if expense.status != 'draft':
         messages.error(request, 'لا يمكن تعديل مصروف مرحّل')
         return redirect('expenses:detail', pk=pk)
+    if not can_edit_document(request.user, expense):
+        messages.error(request, NOT_YOUR_DRAFT)
+        return redirect('expenses:detail', pk=pk)
 
     if request.method == 'POST':
         form = ExpenseForm(request.POST, instance=expense, user=request.user)
@@ -267,7 +271,8 @@ def expense_detail(request, pk):
         'object_id': expense.pk,
         'attachments': attachments,
         'history_records': history_records,
-        'duplicates': find_duplicates(expense.receipt_number, expense.amount, expense.date, exclude_pk=expense.pk)
+        'duplicates': find_duplicates(expense.receipt_number, expense.amount, expense.date, exclude_pk=expense.pk,
+                                      project=expense.project_id)
         if expense.status != 'cancelled' else [],
         'shortfall': shortfall_for(expense),
         'rejection': open_rejection(expense) if expense.status == 'draft' else None,
@@ -280,9 +285,29 @@ def expense_detail(request, pk):
     })
 
 
+IMPORT_SESSION_KEY = 'expense_import'
+
+
+def _import_context(request, form, result, state):
+    from apps.projects.models import Project
+    return {
+        'form': form,
+        'result': result,
+        'columns': IMPORT_COLUMNS.values(),
+        'accounts': expense_accounts(),
+        'project': Project.objects.filter(pk=state.get('project_id')).first() if state else None,
+        'state': state,
+        'statuses': {k: result.count(k) for k in ('ok', 'existing', 'empty', 'damaged')} if result else {},
+    }
+
+
 @login_required
 def expense_import(request):
-    """Excel sheet (رقم الوصل، تاريخ الوصل، نوع المصاريف، المبلغ) -> draft expenses for one project."""
+    """
+    The company's standard receipts sheet -> draft expenses for one project.
+    Step 1: upload + pick the project. Step 2: preview every line with a
+    suggested account (changeable), flagged dates and skipped lines; then create.
+    """
     if request.GET.get('template'):
         response = HttpResponse(
             import_template(),
@@ -291,44 +316,63 @@ def expense_import(request):
         response['Content-Disposition'] = 'attachment; filename="expenses_template.xlsx"'
         return response
 
-    result = None
-    if request.method == 'POST':
+    step = request.POST.get('step') if request.method == 'POST' else None
+    state = request.session.get(IMPORT_SESSION_KEY)
+
+    if step == 'cancel':
+        request.session.pop(IMPORT_SESSION_KEY, None)
+        return redirect('expenses:import')
+
+    if step == 'confirm' and state:
+        from apps.projects.models import Project
+        project = get_object_or_404(Project, pk=state['project_id'])
+        result = ImportResult(rows=[ImportRow.from_dict(d) for d in state['rows']])
+        accounts_by_id = apply_choices(result, request.POST)
+        advance = CashAdvance.objects.filter(pk=state.get('advance_id')).first()
+        if result.ok:
+            create_imported(result, project=project, user=request.user, accounts_by_id=accounts_by_id,
+                            paid_from=state['paid_from'], advance=advance)
+        if result.created:
+            request.session.pop(IMPORT_SESSION_KEY, None)
+            messages.success(request, f'تم إنشاء {len(result.created)} مصروف كمسودات لمشروع {project.code}')
+            return redirect(reverse('expenses:list') + '?' + urlencode(
+                {'project': project.pk, 'status': 'draft', 'mine': '1'}))
+        # keep the user's choices for the re-rendered preview
+        state['rows'] = [dict(r.to_dict(), include=r.include) for r in result.rows]
+        request.session[IMPORT_SESSION_KEY] = state
+        messages.error(request, 'صحّح الصفوف المؤشرة بالأحمر أو ألغِ تحديدها' if not result.errors
+                       else ' '.join(result.errors))
+        return render(request, 'expenses/expense_import.html', _import_context(request, None, result, state))
+
+    if step == 'upload':
         form = ExpenseImportForm(request.POST, request.FILES)
         if form.is_valid():
             data = form.cleaned_data
-            result = import_expenses(
-                data['file'],
-                project=data['project'],
-                user=request.user,
-                default_account=data.get('default_account'),
-                default_date=data.get('default_date'),
-                paid_from=data['paid_from'],
-                advance=data.get('advance'),
-                skip_duplicates=data.get('skip_duplicates', False),
-            )
-            if result.created:
-                msg = f'تم إنشاء {len(result.created)} مصروف كمسودات لمشروع {data["project"].code}'
-                if result.skipped:
-                    msg += f' - تم تخطي {len(result.skipped)} صف مكرر'
-                messages.success(request, msg)
-                if not result.duplicates:
-                    url = reverse('expenses:list') + '?' + urlencode(
-                        {'project': data['project'].pk, 'status': 'draft', 'mine': '1'})
-                    return redirect(url)
-            elif result.ok and result.skipped:
-                messages.warning(request, 'كل الصفوف مكررة - لم يُنشأ أي مصروف')
+            result = prepare_import(data['file'], project=data['project'],
+                                    default_account=data.get('default_account'))
+            if result.errors:
+                for err in result.errors:
+                    form.add_error('file', err)
+            else:
+                state = {
+                    'project_id': data['project'].pk,
+                    'paid_from': data['paid_from'],
+                    'advance_id': data['advance'].pk if data.get('advance') else None,
+                    'filename': data['file'].name[:120],
+                    'total_in_sheet': str(result.total_in_sheet) if result.total_in_sheet is not None else '',
+                    'rows': [dict(r.to_dict(), include=r.include) for r in result.rows],
+                }
+                request.session[IMPORT_SESSION_KEY] = state
+                return render(request, 'expenses/expense_import.html', _import_context(request, None, result, state))
     else:
-        initial = {'default_date': timezone.localdate()}
+        initial = {}
         project = project_from_query(request)
         if project:
             initial['project'] = project
         form = ExpenseImportForm(initial=initial)
+        request.session.pop(IMPORT_SESSION_KEY, None)
 
-    return render(request, 'expenses/expense_import.html', {
-        'form': form,
-        'result': result,
-        'columns': IMPORT_COLUMNS.values(),
-    })
+    return render(request, 'expenses/expense_import.html', _import_context(request, form, None, None))
 
 
 @login_required

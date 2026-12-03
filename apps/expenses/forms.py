@@ -86,12 +86,12 @@ class ExpenseForm(forms.ModelForm):
         if not self.errors:
             self.duplicates = list(find_duplicates(
                 cleaned.get('receipt_number'), cleaned.get('amount'), cleaned.get('date'),
-                exclude_pk=self.instance.pk,
+                exclude_pk=self.instance.pk, project=cleaned.get('project'),
             ))
             if self.duplicates and not cleaned.get('confirm_duplicate'):
                 numbers = '، '.join(d.expense_number for d in self.duplicates)
                 raise forms.ValidationError(
-                    f'يوجد مصروف بنفس رقم الوصل والمبلغ والتاريخ ({numbers}) - قد يكون مكرراً. '
+                    f'يوجد مصروف على نفس المشروع بنفس رقم الوصل والمبلغ والتاريخ ({numbers}) - قد يكون مكرراً. '
                     'تأكد ثم اختر "الحفظ رغم التكرار".',
                     code='duplicate',
                 )
@@ -106,16 +106,13 @@ class ExpenseImportForm(forms.Form):
                                      widget=forms.Select(attrs={'class': 'form-select', 'data-searchable': ''}))
     default_account = forms.ModelChoiceField(
         queryset=Account.objects.none(), required=False, label='الحساب الافتراضي',
-        help_text='يُستخدم عندما لا يطابق "نوع المصاريف" اسم حساب',
+        help_text='يُقترح للصفوف التي لا تطابق أي قاعدة - ويمكن تغيير الحساب لكل صف في المعاينة',
         widget=forms.Select(attrs={'class': 'form-select', 'data-searchable': ''}))
-    default_date = forms.DateField(required=False, label='التاريخ إن كان فارغاً',
-                                   widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}))
     paid_from = forms.ChoiceField(choices=Expense.PAID_FROM_CHOICES, initial=Expense.PAID_FROM_CASH,
                                   label='دُفعت من',
                                   widget=forms.Select(attrs={'class': 'form-select', 'data-paid-from': ''}))
     advance = forms.ModelChoiceField(queryset=CashAdvance.objects.none(), required=False, label='السلفة',
                                      widget=forms.Select(attrs={'class': 'form-select'}))
-    skip_duplicates = forms.BooleanField(required=False, initial=True, label='تخطي الصفوف المكررة')
 
     MAX_SIZE = 5 * 1024 * 1024
 

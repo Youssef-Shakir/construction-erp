@@ -264,3 +264,240 @@ class TestTransfer:
         client.post(reverse('expenses:transfer', args=[exp.pk]), {'project': books['project2'].pk, 'reason': 'x'})
         exp.refresh_from_db()
         assert exp.project == books['project']
+
+
+# ===========================================================================
+# 3. Roles and workflow
+# ===========================================================================
+class TestDataEntryOwnership:
+    def _draft(self, books, user, **kw):
+        data = dict(date=date(2026, 11, 20), project=books['project'], account=books['materials'],
+                    description='رمل', amount=D('1000'), amount_base=D('1000'), created_by=user)
+        data.update(kw)
+        return Expense.objects.create(**data)
+
+    def _edit(self, client, exp, description):
+        return client.post(reverse('expenses:edit', args=[exp.pk]), {
+            'project': exp.project_id, 'date': '2026-11-20', 'description': description,
+            'amount': '1000', 'account': exp.account_id, 'paid_from': 'cash'})
+
+    def test_clerk_edits_only_own_drafts(self, client, books, clerk, clerk2):
+        mine, theirs = self._draft(books, clerk), self._draft(books, clerk2)
+        client.force_login(clerk)
+        self._edit(client, mine, 'رمل ناعم')
+        self._edit(client, theirs, 'تلاعب')
+        mine.refresh_from_db(); theirs.refresh_from_db()
+        assert mine.description == 'رمل ناعم' and theirs.description == 'رمل'
+        assert client.get(reverse('expenses:edit', args=[theirs.pk])).status_code == 302
+        page = client.get(reverse('expenses:detail', args=[theirs.pk])).content.decode()
+        assert reverse('expenses:edit', args=[theirs.pk]) not in page
+        page = client.get(reverse('expenses:detail', args=[mine.pk])).content.decode()
+        assert reverse('expenses:edit', args=[mine.pk]) in page
+
+    def test_clerk_cannot_post_cancel_or_edit_posted(self, client, books, clerk, owner):
+        exp = self._draft(books, clerk)
+        client.force_login(clerk)
+        client.post(reverse('expenses:post', args=[exp.pk]))
+        exp.refresh_from_db()
+        assert exp.status == 'draft'
+        exp.post(owner)
+        self._edit(client, exp, 'بعد الترحيل')
+        client.post(reverse('expenses:cancel', args=[exp.pk]))
+        exp.refresh_from_db()
+        assert exp.status == 'posted' and exp.description == 'رمل'
+
+    def test_owner_and_accountant_edit_any_draft(self, client, books, clerk, owner):
+        exp = self._draft(books, clerk)
+        client.force_login(owner)
+        self._edit(client, exp, 'صححه المالك')
+        exp.refresh_from_db()
+        assert exp.description == 'صححه المالك'
+
+    def test_clerk_can_upload_to_own_draft(self, client, books, clerk):
+        exp = self._draft(books, clerk)
+        client.force_login(clerk)
+        assert upload(client, exp, pdf_file()).status_code == 200
+
+    def test_created_and_posted_by_in_list(self, client, books, clerk, owner):
+        exp = self._draft(books, clerk, receipt_number='R-77')
+        exp.post(owner)
+        client.force_login(owner)
+        page = client.get(reverse('expenses:list') + '?q=R-77').content.decode()
+        assert clerk.get_full_name() in page and owner.get_full_name() in page
+
+
+class TestDuplicatesPerProject:
+    def test_same_receipt_on_other_project_is_not_a_duplicate(self, books):
+        from apps.expenses.services import duplicate_ids, find_duplicates
+        kw = dict(date=date(2026, 11, 20), account=books['materials'], description='x',
+                  amount=D('7000'), amount_base=D('7000'), receipt_number='9')
+        a = Expense.objects.create(project=books['project'], **kw)
+        b = Expense.objects.create(project=books['project2'], **kw)
+        assert duplicate_ids([a, b]) == set()
+        c = Expense.objects.create(project=books['project'], **kw)
+        assert duplicate_ids([a, b, c]) == {a.pk, c.pk}
+        assert list(find_duplicates('9', D('7000'), date(2026, 11, 20), exclude_pk=a.pk, project=books['project'])) == [c]
+
+    def test_form_warns_for_same_project(self, client, books, owner):
+        Expense.objects.create(project=books['project'], date=date(2026, 11, 20), account=books['materials'],
+                               description='x', amount=D('7000'), amount_base=D('7000'), receipt_number='9')
+        client.force_login(owner)
+        data = {'project': books['project'].pk, 'receipt_number': '9', 'date': '2026-11-20',
+                'description': 'y', 'amount': '7,000', 'account': books['materials'].pk, 'paid_from': 'cash'}
+        assert client.post(reverse('expenses:create'), data).status_code == 200   # warned
+        data['project'] = books['project2'].pk
+        assert client.post(reverse('expenses:create'), data).status_code == 302
+
+
+# ===========================================================================
+# 4. Excel import (the company's standard sheet)
+# ===========================================================================
+def standard_sheet(rows, total=None, after=()):
+    wb = Workbook()
+    ws = wb.active
+    ws.append(['شركة البناء - كشف المصروفات'])
+    ws.append(['المشروع: مدرسة', None, None, 'الشهر: 11'])
+    ws.append([])
+    ws.append(['ت', 'رقم الوصل', 'تاريخ الوصل', 'نوع المصاريف', 'المبلغ'])
+    for i, r in enumerate(rows, start=1):
+        ws.append([i, *r])
+    ws.append([None, None, None, 'مجموع المصروفات', total])
+    for r in after:
+        ws.append(list(r))
+    out = BytesIO()
+    wb.save(out)
+    return SimpleUploadedFile('kashf.xlsx', out.getvalue(), content_type=XLSX)
+
+
+def preview(client, books, rows, **kw):
+    data = {'step': 'upload', 'project': books['project'].pk, 'paid_from': 'cash', 'file': standard_sheet(rows, **kw)}
+    resp = client.post(reverse('expenses:import'), data)
+    assert resp.status_code == 200
+    return resp
+
+
+def confirm(client, result, overrides=None):
+    """Post the preview back as the browser would: every selectable row as shown."""
+    data = {'step': 'confirm'}
+    for i, row in enumerate(result.rows):
+        if row.selectable and row.include:
+            data[f'row_{i}_include'] = '1'
+        data[f'row_{i}_date'] = row.date.isoformat() if row.date else ''
+        data[f'row_{i}_account'] = row.account_id or ''
+    data.update(overrides or {})
+    return client.post(reverse('expenses:import'), data)
+
+
+class TestStandardSheetImport:
+    def test_reads_between_header_and_total(self, client, books, clerk):
+        client.force_login(clerk)
+        resp = preview(client, books, [
+            ('101', timezone.datetime(2026, 11, 20), 'اسمنت مقاوم', 1500000),
+            ('102', timezone.datetime(2026, 11, 21), 'اجور عمال', 250000),
+            ('103', timezone.datetime(2026, 11, 22), 'نقل حصو', 75000),
+        ], total=1825000, after=[(None, None, None, 'ملاحظة', 999)])
+        result = resp.context['result']
+        assert [r.receipt_number for r in result.rows] == ['101', '102', '103']   # nothing after the total
+        assert [r.serial for r in result.rows] == ['1', '2', '3']
+        assert result.total == D('1825000')
+        assert resp.context['state']['total_in_sheet'] == '1825000.00'
+        assert not Expense.objects.exists()                                     # preview only
+
+    def test_keyword_suggestions_and_create(self, client, books, clerk):
+        client.force_login(clerk)
+        result = preview(client, books, [
+            ('101', timezone.datetime(2026, 11, 20), 'اسمنت مقاوم', 1500000),
+            ('102', timezone.datetime(2026, 11, 21), 'اجور عمال', 250000),
+            ('103', timezone.datetime(2026, 11, 22), 'نقل حصو', 75000),
+        ]).context['result']
+        codes = {a.pk: a.code for a in Account.objects.all()}
+        assert [codes[r.account_id] for r in result.rows] == ['5000', '5100', '5300']
+        assert all(r.suggestion == 'keyword' for r in result.rows)
+        resp = confirm(client, result)
+        assert resp.status_code == 302
+        rows = list(Expense.objects.order_by('receipt_number'))
+        assert [e.account.code for e in rows] == ['5000', '5100', '5300']
+        assert all(e.status == 'draft' and e.project == books['project'] and e.created_by == clerk for e in rows)
+        assert rows[0].description == 'اسمنت مقاوم'
+
+    def test_user_can_change_account_and_untick(self, client, books, clerk):
+        client.force_login(clerk)
+        result = preview(client, books, [
+            ('1', timezone.datetime(2026, 11, 20), 'شي غريب', 100),
+            ('2', timezone.datetime(2026, 11, 20), 'اسمنت', 200),
+        ]).context['result']
+        assert result.rows[0].account_id is None and result.rows[0].errors == ['اختر الحساب']
+        resp = confirm(client, result, {'row_0_account': books['labor'].pk, 'row_1_include': ''})
+        assert resp.status_code == 302
+        exp = Expense.objects.get()
+        assert exp.account == books['labor'] and exp.description == 'شي غريب'
+
+    def test_learns_from_earlier_expenses(self, client, books, clerk):
+        Expense.objects.create(date=date(2026, 10, 1), project=books['project'], account=books['labor'],
+                               description='اسمنت', amount=D('1'), amount_base=D('1'))
+        client.force_login(clerk)
+        result = preview(client, books, [('7', timezone.datetime(2026, 11, 20), 'اسمنت', 300)]).context['result']
+        assert result.rows[0].account_id == books['labor'].pk and result.rows[0].suggestion == 'history'
+
+    def test_flags_dates_empty_and_damaged_rows(self, client, books, clerk):
+        client.force_login(clerk)
+        result = preview(client, books, [
+            ('1', timezone.datetime(2024, 3, 1), 'اسمنت', 100),       # year out of range
+            ('2', '30/6/2026', 'اسمنت', 200),                         # text date
+            ('3', 'أمس', 'اسمنت', 300),                                # unreadable
+            ('4', None, None, None),                                   # numbered but empty
+            ('5', timezone.datetime(2026, 6, 1), 'وصل تالف', 400),     # damaged
+            ('6', timezone.datetime(2026, 6, 1), 'اسمنت', 500),
+        ]).context['result']
+        by = {r.serial: r for r in result.rows}
+        assert any('2024' in e for e in by['1'].errors)
+        assert by['2'].date == date(2026, 6, 30) and by['2'].date_flag == 'text' and by['2'].warnings and not by['2'].errors
+        assert by['3'].errors and by['3'].date is None
+        assert by['4'].status == 'empty' and not by['4'].include
+        assert by['5'].status == 'damaged' and not by['5'].include
+        assert result.flagged_dates == 3
+        # rows with errors block the import until fixed or unticked
+        resp = confirm(client, result)
+        assert resp.status_code == 200 and not Expense.objects.exists()
+        resp = confirm(client, resp.context['result'], {'row_0_date': '2025-03-01', 'row_2_include': ''})
+        assert resp.status_code == 302
+        assert sorted(Expense.objects.values_list('receipt_number', flat=True)) == ['1', '2', '6']
+        assert Expense.objects.get(receipt_number='1').date == date(2025, 3, 1)
+
+    def test_skips_lines_already_in_the_project(self, client, books, clerk):
+        Expense.objects.create(date=date(2026, 1, 5), project=books['project'], account=books['materials'],
+                               description='اسمنت', receipt_number='500', amount=D('900'), amount_base=D('900'))
+        # same line on another project doesn't count
+        Expense.objects.create(date=date(2026, 1, 5), project=books['project2'], account=books['materials'],
+                               description='رمل', receipt_number='501', amount=D('10'), amount_base=D('10'))
+        client.force_login(clerk)
+        result = preview(client, books, [
+            ('500', timezone.datetime(2026, 11, 20), 'اسمنت', 900),   # same receipt, amount, description
+            ('500', timezone.datetime(2026, 11, 20), 'اسمنت', 950),   # different amount -> new
+            ('501', timezone.datetime(2026, 11, 20), 'رمل', 10),
+        ]).context['result']
+        assert [r.status for r in result.rows] == ['existing', 'ok', 'ok']
+        assert result.rows[0].existing
+        assert confirm(client, result).status_code == 302
+        assert Expense.objects.filter(project=books['project'], receipt_number='500').count() == 2
+        assert Expense.objects.filter(project=books['project'], receipt_number='501').count() == 1
+
+    def test_missing_header_and_template(self, client, books, clerk):
+        client.force_login(clerk)
+        wb = Workbook(); wb.active.append(['a', 'b']); out = BytesIO(); wb.save(out)
+        resp = client.post(reverse('expenses:import'), {
+            'step': 'upload', 'project': books['project'].pk, 'paid_from': 'cash',
+            'file': SimpleUploadedFile('x.xlsx', out.getvalue())})
+        assert 'رقم الوصل' in resp.content.decode() and resp.context['result'] is None
+        from openpyxl import load_workbook
+        tpl = load_workbook(BytesIO(client.get(reverse('expenses:import') + '?template=1').content)).active
+        rows = [[c.value for c in r] for r in tpl.iter_rows()]
+        assert ['ت', 'رقم الوصل', 'تاريخ الوصل', 'نوع المصاريف', 'المبلغ'] in rows
+        assert any('مجموع المصروفات' in (v or '') for r in rows for v in r if isinstance(v, str))
+
+    def test_cancel_clears_preview(self, client, books, clerk):
+        client.force_login(clerk)
+        preview(client, books, [('1', timezone.datetime(2026, 11, 20), 'اسمنت', 100)])
+        assert 'expense_import' in client.session
+        client.post(reverse('expenses:import'), {'step': 'cancel'})
+        assert 'expense_import' not in client.session

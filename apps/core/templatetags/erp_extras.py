@@ -8,6 +8,13 @@ from django import template
 register = template.Library()
 
 
+@register.filter
+def editable_by(obj, user):
+    """{% if expense|editable_by:request.user %} - draft the user may edit."""
+    from apps.accounts.permissions import can_edit_document
+    return can_edit_document(user, obj)
+
+
 @register.filter(name='thousands')
 def thousands(value):
     """

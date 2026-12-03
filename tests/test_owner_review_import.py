@@ -335,68 +335,6 @@ class TestReviewQueue:
 
 
 # ===========================================================================
-class TestExcelImport:
-    def test_creates_drafts_for_project(self, client, books, clerk):
-        client.force_login(clerk)
-        resp = client.post(reverse('expenses:import'), {
-            'project': books['project'].pk, 'paid_from': 'cash', 'skip_duplicates': 'on',
-            'file': sheet([
-                ('101', '2026-11-20', 'مصروفات المواد', 1500000),
-                (102, '21/11/2026', '5100', '250,000'),
-                ('103', timezone.datetime(2026, 11, 22), 'مصروفات النقل', 75000.0),
-            ])})
-        assert resp.status_code == 302
-        rows = list(Expense.objects.order_by('receipt_number'))
-        assert [e.receipt_number for e in rows] == ['101', '102', '103']
-        assert all(e.status == 'draft' and e.project == books['project'] and e.created_by == clerk for e in rows)
-        assert [e.account.code for e in rows] == ['5000', '5100', '5300']
-        assert rows[0].amount == D('1500000') and rows[1].date.isoformat() == '2026-11-21'
-
-    def test_bad_row_creates_nothing(self, client, books, clerk):
-        client.force_login(clerk)
-        resp = client.post(reverse('expenses:import'), {
-            'project': books['project'].pk, 'paid_from': 'cash',
-            'file': sheet([('1', '2026-11-20', 'مصروفات المواد', 100), ('2', 'أمس', 'مصروفات المواد', 'abc')])})
-        assert resp.status_code == 200 and not Expense.objects.exists()
-        result = resp.context['result']
-        assert result.row_errors and result.row_errors[0].line == 4
-
-    def test_unknown_kind_uses_default_account(self, client, books, clerk):
-        client.force_login(clerk)
-        client.post(reverse('expenses:import'), {
-            'project': books['project'].pk, 'paid_from': 'cash', 'default_account': books['labor'].pk,
-            'file': sheet([('9', '2026-11-20', 'أجور حراسة', 40000)])})
-        exp = Expense.objects.get()
-        assert exp.account == books['labor'] and exp.description == 'أجور حراسة'
-
-    def test_duplicates_skipped(self, client, books, clerk):
-        expense(books, receipt_number='500', amount=D('900'), date=timezone.datetime(2026, 11, 20).date())
-        client.force_login(clerk)
-        resp = client.post(reverse('expenses:import'), {
-            'project': books['project'].pk, 'paid_from': 'cash', 'skip_duplicates': 'on',
-            'file': sheet([('500', '2026-11-20', 'مصروفات المواد', 900),     # in the database
-                           ('501', '2026-11-20', 'مصروفات المواد', 10),
-                           ('501', '2026-11-20', 'مصروفات المواد', 10)])})   # twice in the file
-        assert resp.status_code == 200            # stays on the page to show the duplicates
-        assert Expense.objects.filter(receipt_number='501').count() == 1
-        assert Expense.objects.filter(receipt_number='500').count() == 1
-        assert len(resp.context['result'].skipped) == 2
-
-    def test_missing_headers(self, client, books, clerk):
-        client.force_login(clerk)
-        resp = client.post(reverse('expenses:import'), {
-            'project': books['project'].pk, 'paid_from': 'cash',
-            'file': sheet([('x', 'y')], headers=('a', 'b'))})
-        assert resp.context['result'].errors and not Expense.objects.exists()
-
-    def test_template_download(self, client, clerk):
-        client.force_login(clerk)
-        resp = client.get(reverse('expenses:import') + '?template=1')
-        ws = load_workbook(BytesIO(resp.content)).active
-        assert [c.value for c in ws[1]] == ['رقم الوصل', 'تاريخ الوصل', 'نوع المصاريف', 'المبلغ']
-
-
-# ===========================================================================
 class TestDuplicateWarning:
     def post(self, client, books, **extra):
         data = {'date': '2026-11-20', 'project': books['project'].pk, 'account': books['materials'].pk,

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ advance.advance_number }}{% endblock %}
 {% block page_title %}سلفة: {{ advance.advance_number }}{% endblock %}
@@ -24,7 +25,7 @@
             <a href="{% url 'reports:partner_statement' advance.recipient.pk %}" class="btn btn-secondary btn-sm">كل سلف {{ advance.recipient.name }}</a>
             {% endif %}
             {% if advance.status == 'draft' %}
-                <a href="{% url 'advances:edit' advance.pk %}" class="btn btn-secondary btn-sm">تعديل</a>
+                {% if advance|editable_by:request.user %}<a href="{% url 'advances:edit' advance.pk %}" class="btn btn-secondary btn-sm">تعديل</a>{% endif %}
                 {% if can_post %}
                 <form method="post" action="{% url 'advances:post' advance.pk %}" class="inline">
                     {% csrf_token %}

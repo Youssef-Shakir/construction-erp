@@ -15,7 +15,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from apps.core.attachments import attach_from_request
 from apps.core.navigation import project_from_query, redirect_next
-from apps.accounts.permissions import can_post_document, posting_permission_required
+from apps.accounts.permissions import NOT_YOUR_DRAFT, can_edit_document, can_post_document, posting_permission_required
 from apps.accounting.posting import PostingError
 from apps.core.models import Attachment, CompanySettings
 from apps.dashboard.review import resolve_rejections
@@ -116,6 +116,9 @@ def invoice_edit(request, pk):
 
     if invoice.status != 'draft':
         messages.error(request, 'لا يمكن تعديل فاتورة مرحّلة')
+        return redirect('invoicing:detail', pk=pk)
+    if not can_edit_document(request.user, invoice):
+        messages.error(request, NOT_YOUR_DRAFT)
         return redirect('invoicing:detail', pk=pk)
 
     if request.method == 'POST':
@@ -286,6 +289,9 @@ def bill_edit(request, pk):
 
     if bill.status != 'draft':
         messages.error(request, 'لا يمكن تعديل فاتورة مرحّلة')
+        return redirect('bills:detail', pk=pk)
+    if not can_edit_document(request.user, bill):
+        messages.error(request, NOT_YOUR_DRAFT)
         return redirect('bills:detail', pk=pk)
 
     if request.method == 'POST':

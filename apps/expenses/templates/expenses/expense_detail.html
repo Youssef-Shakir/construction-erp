@@ -26,13 +26,13 @@
         <div class="flex items-center gap-2">
             {% if expense.batch %}
                 {% if expense.status == 'draft' %}
-                <a href="{% url 'expenses:edit' expense.pk %}" class="btn btn-secondary btn-sm">تعديل</a>
+                {% if expense|editable_by:request.user %}<a href="{% url 'expenses:edit' expense.pk %}" class="btn btn-secondary btn-sm">تعديل</a>{% endif %}
                 {% endif %}
                 <a href="{% url 'expenses:batch_detail' expense.batch.pk %}" class="btn btn-primary btn-sm">
                     عرض مستند المصاريف {{ expense.batch.batch_number }}
                 </a>
             {% elif expense.status == 'draft' %}
-                <a href="{% url 'expenses:edit' expense.pk %}" class="btn btn-secondary btn-sm">تعديل</a>
+                {% if expense|editable_by:request.user %}<a href="{% url 'expenses:edit' expense.pk %}" class="btn btn-secondary btn-sm">تعديل</a>{% endif %}
                 {% if can_post %}
                 <form method="post" action="{% url 'expenses:post' expense.pk %}" class="inline">
                     {% csrf_token %}

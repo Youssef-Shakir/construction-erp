@@ -534,3 +534,11 @@
   .cell-truncate { max-width: 9rem; }
 }
 .money-input { direction: ltr; text-align: left; font-variant-numeric: tabular-nums; }
+
+/* Excel import preview */
+.import-preview td { vertical-align: top; }
+.import-preview .form-input, .import-preview .form-select { min-width: 9rem; height: 28px; font-size: 13px; }
+.import-preview tr.row-muted td { color: #6b7280; background: #f9fafb; }
+.import-preview tr.row-error td { background: #fef2f2; }
+.import-preview tr.row-warning td { background: #fffbeb; }
+.input-flag { border-color: #d97706; }

@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.core.paginator import Paginator
 from django.utils import timezone
 
-from apps.accounts.permissions import can_post_document, posting_permission_required
+from apps.accounts.permissions import NOT_YOUR_DRAFT, can_edit_document, can_post_document, posting_permission_required
 from apps.accounting.posting import PostingError
 from apps.core.models import Attachment
 from apps.core.attachments import attach_from_request
@@ -102,6 +102,9 @@ def advance_edit(request, pk):
 
     if advance.status != 'draft':
         messages.error(request, 'لا يمكن تعديل سلفة مرحّلة')
+        return redirect('advances:detail', pk=pk)
+    if not can_edit_document(request.user, advance):
+        messages.error(request, NOT_YOUR_DRAFT)
         return redirect('advances:detail', pk=pk)
 
     if request.method == 'POST':

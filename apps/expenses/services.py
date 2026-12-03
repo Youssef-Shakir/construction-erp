@@ -22,16 +22,18 @@ ZERO = Decimal('0.00')
 # --------------------------------------------------------------------------
 # Duplicates
 # --------------------------------------------------------------------------
-def find_duplicates(receipt_number, amount, on_date, exclude_pk=None):
+def find_duplicates(receipt_number, amount, on_date, exclude_pk=None, project=None):
     """
-    Non-cancelled expenses with the same receipt number, amount and date -
-    most likely the same paper receipt entered twice.
+    Non-cancelled expenses of the same project (or both company-level) with
+    the same receipt number, amount and date - most likely the same paper
+    receipt entered twice.
     """
     receipt_number = (receipt_number or '').strip()
     if not receipt_number or amount is None or on_date is None:
         return Expense.objects.none()
+    project_id = getattr(project, 'pk', project)
     qs = Expense.objects.filter(
-        receipt_number__iexact=receipt_number, amount=amount, date=on_date,
+        receipt_number__iexact=receipt_number, amount=amount, date=on_date, project_id=project_id,
     ).exclude(status='cancelled')
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
@@ -40,27 +42,25 @@ def find_duplicates(receipt_number, amount, on_date, exclude_pk=None):
 
 def duplicate_ids(expenses):
     """
-    Of the given expenses, the pks that share (receipt number, amount, date)
-    with another non-cancelled expense. One query for a whole list page.
+    Of the given expenses, the pks that share (project, receipt number,
+    amount, date) with another non-cancelled expense. One query per page.
     """
-    keys = {
-        (e.receipt_number.strip().lower(), e.amount, e.date)
-        for e in expenses if e.receipt_number and e.status != 'cancelled'
-    }
+    def key(e):
+        return (e.project_id, e.receipt_number.strip().lower(), e.amount, e.date)
+
+    live = [e for e in expenses if e.receipt_number and e.status != 'cancelled']
+    keys = {key(e) for e in live}
     if not keys:
         return set()
     cond = Q()
-    for receipt, amount, on_date in keys:
-        cond |= Q(receipt_number__iexact=receipt, amount=amount, date=on_date)
+    for project_id, receipt, amount, on_date in keys:
+        cond |= Q(project_id=project_id, receipt_number__iexact=receipt, amount=amount, date=on_date)
     counts = {}
-    for row in Expense.objects.filter(cond).exclude(status='cancelled').values('receipt_number', 'amount', 'date'):
-        key = (row['receipt_number'].strip().lower(), row['amount'], row['date'])
-        counts[key] = counts.get(key, 0) + 1
-    return {
-        e.pk for e in expenses
-        if e.receipt_number and e.status != 'cancelled'
-        and counts.get((e.receipt_number.strip().lower(), e.amount, e.date), 0) > 1
-    }
+    for row in Expense.objects.filter(cond).exclude(status='cancelled').values(
+            'project_id', 'receipt_number', 'amount', 'date'):
+        k = (row['project_id'], row['receipt_number'].strip().lower(), row['amount'], row['date'])
+        counts[k] = counts.get(k, 0) + 1
+    return {e.pk for e in live if counts.get(key(e), 0) > 1}
 
 
 # --------------------------------------------------------------------------
@@ -108,37 +108,64 @@ def grouped_account_choices(user):
 
 
 # --------------------------------------------------------------------------
-# Excel import
+# Excel import - the company's standard receipts sheet
+#
+#   ... title rows ...
+#   ت | رقم الوصل | تاريخ الوصل | نوع المصاريف | المبلغ     <- header row
+#   1 |   101     | 2026-06-30  | اسمنت مقاوم  | 1,250,000
+#   ...
+#   مجموع المصروفات | ... total ...                        <- stop here
+#
+# Step 1 reads the sheet into rows with flags and a suggested account each;
+# step 2 (after the user has checked the preview) creates the drafts.
 # --------------------------------------------------------------------------
 IMPORT_COLUMNS = {
+    'serial': 'ت',
     'receipt_number': 'رقم الوصل',
     'date': 'تاريخ الوصل',
     'kind': 'نوع المصاريف',
     'amount': 'المبلغ',
 }
+HEADER_MARKER = 'رقم الوصل'
+END_MARKER = 'مجموع المصروفات'
+DAMAGED_MARKER = 'تالف'
+VALID_YEARS = (2025, 2026)
 MAX_IMPORT_ROWS = 2000
 ARABIC_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
 
+# Keyword rules: words in "نوع المصاريف" -> words in the account name
+# (Arabic or English) or its code. First rule that finds an account wins.
+KEYWORD_RULES = [
+    (('اسمنت', 'سمنت', 'رمل', 'حصو', 'حصى', 'سبيس', 'حديد', 'شيش', 'طابوق', 'بلوك', 'كاشي', 'سيراميك',
+      'مرمر', 'جبس', 'بورك', 'خشب', 'صبغ', 'اصباغ', 'انابيب', 'بوري', 'كيبل', 'اسلاك', 'مواد', 'قير', 'مسامير'),
+     ('مواد', 'materials', '5000')),
+    (('اجور', 'اجرة عمال', 'عمال', 'عماله', 'خلفه', 'خلفة', 'يوميه', 'يومية', 'راتب', 'رواتب', 'مقاول ثانوي',
+      'نجار', 'حداد', 'كهربائي', 'سباك', 'لباخ', 'بناء'),
+     ('عمال', 'labor', 'labour', '5100')),
+    (('شفل', 'حفاره', 'حفارة', 'رافعه', 'رافعة', 'كرين', 'بلدوزر', 'كريدر', 'رولر', 'مولده', 'مولدة',
+      'خباطه', 'خباطة', 'هزاز', 'معدات', 'تصليح', 'صيانه', 'صيانة', 'ادوات'),
+     ('معدات', 'equipment', '5200')),
+    (('نقل', 'تحميل', 'تنزيل', 'حمل', 'قلاب', 'سياره', 'سيارة', 'بنزين', 'كاز', 'وقود', 'زيت', 'تانكر', 'ماء'),
+     ('نقل', 'transport', '5300')),
+    (('قرطاسيه', 'قرطاسية', 'طباعه', 'طباعة', 'استنساخ', 'انترنت', 'رصيد', 'ضيافه', 'ضيافة', 'شاي', 'غداء',
+      'طعام', 'اكل', 'ايجار', 'كهرباء', 'معامله', 'معاملة', 'رسوم'),
+     ('ادار', 'admin', '5400')),
+]
+
 
 def _norm(text):
-    """Header matching that tolerates spaces, tatweel and ة/ه, أ/ا spelling."""
-    text = str(text or '').strip()
+    """Matching that tolerates spaces, tatweel and ة/ه, أ/ا, ى/ي spelling."""
+    text = str(text or '').strip().lower()
     text = re.sub(r'[\sـ_:]+', '', text)
     return text.replace('ة', 'ه').replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ى', 'ي')
 
 
-def _parse_date(value):
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value or '').strip().translate(ARABIC_DIGITS)
-    for fmt in ('%Y-%m-%d', '%Y/%m/%d', '%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y', '%Y-%m-%d %H:%M:%S'):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
+def _norm_words(text):
+    """Like _norm but keeps word boundaries (for keyword search)."""
+    text = str(text or '').strip().lower()
+    text = re.sub(r'[ـ_:]+', '', text)
+    return ' ' + re.sub(r'\s+', ' ', text.replace('ة', 'ه').replace('أ', 'ا').replace('إ', 'ا')
+                        .replace('آ', 'ا').replace('ى', 'ي')) + ' '
 
 
 def _parse_amount(value):
@@ -162,8 +189,43 @@ def _cell_text(value):
     return str(value).strip()
 
 
+def parse_sheet_date(value):
+    """
+    (date or None, flag) for a "تاريخ الوصل" cell. flag is '' for a real
+    Excel date, 'text' when the date was typed as text (30/6/2026: parsed,
+    but the user should check it), 'invalid' when it can't be read.
+    """
+    if value is None or value == '':
+        return None, 'missing'
+    if isinstance(value, datetime):
+        return value.date(), ''
+    if isinstance(value, date):
+        return value, ''
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if 30000 < value < 60000:           # an Excel serial day number
+            from openpyxl.utils.datetime import from_excel
+            return from_excel(value).date(), ''
+        return None, 'invalid'
+    text = str(value).strip().translate(ARABIC_DIGITS).replace('\\', '/')
+    for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y', '%Y-%m-%d', '%Y/%m/%d', '%d/%m/%y', '%Y-%m-%d %H:%M:%S'):
+        try:
+            return datetime.strptime(text, fmt).date(), 'text'
+        except ValueError:
+            continue
+    return None, 'invalid'
+
+
+def date_problem(on_date):
+    """Arabic error for a date the import must not accept, or ''."""
+    if on_date is None:
+        return 'التاريخ فارغ أو غير مفهوم'
+    if not VALID_YEARS[0] <= on_date.year <= VALID_YEARS[-1]:
+        return f'السنة {on_date.year} خارج {VALID_YEARS[0]}–{VALID_YEARS[-1]}'
+    return ''
+
+
 def match_account(kind, accounts):
-    """'نوع المصاريف' -> expense account: by code, exact name, then partial name."""
+    """'نوع المصاريف' -> account by code or exact name, then by partial name."""
     key = _norm(kind)
     if not key:
         return None
@@ -172,23 +234,131 @@ def match_account(kind, accounts):
             return acc
     for acc in accounts:
         name = _norm(acc.name)
-        if name and (key in name or name in key):
+        if len(name) >= 3 and (key in name or name in key):
             return acc
     return None
+
+
+def keyword_account(kind, accounts):
+    """
+    Account suggested by KEYWORD_RULES, or None. The keyword that appears
+    FIRST in the description wins: "نقل حصو" is transport, "حصو" alone is
+    materials.
+    """
+    words = _norm_words(kind)
+    hits = []
+    for order, (keywords, targets) in enumerate(KEYWORD_RULES):
+        positions = [words.find(_norm_words(k).strip()) for k in keywords]
+        positions = [p for p in positions if p != -1]
+        if positions:
+            hits.append((min(positions), order, targets))
+    for _pos, _order, targets in sorted(hits):
+        for acc in accounts:
+            haystack = _norm(acc.name) + ' ' + _norm(getattr(acc, 'name_en', '')) + ' ' + acc.code
+            if any(_norm(t) in haystack for t in targets):
+                return acc
+    return None
+
+
+class AccountSuggester:
+    """
+    Suggested account for a description, best source first:
+      1. the account used last time for the same description (this project,
+         then any project) - learns the company's own habits;
+      2. an account whose code or name matches the description;
+      3. KEYWORD_RULES;
+      4. the default account picked on the upload form.
+    """
+
+    def __init__(self, project=None, default=None):
+        self.accounts = list(expense_accounts())
+        self.by_id = {a.pk: a for a in self.accounts}
+        self.default = default
+        self.history = {}
+        qs = (Expense.objects.exclude(status='cancelled')
+              .values('description', 'account_id', 'project_id').order_by('-date', '-pk')[:5000])
+        project_id = getattr(project, 'pk', None)
+        for row in qs:
+            key = _norm(row['description'])
+            if row['account_id'] not in self.by_id:
+                continue
+            if row['project_id'] == project_id:
+                self.history.setdefault(('p', key), row['account_id'])
+            self.history.setdefault(('a', key), row['account_id'])
+
+    def suggest(self, kind):
+        """(account or None, source) - source: history / name / keyword / default / ''."""
+        key = _norm(kind)
+        for scope in ('p', 'a'):
+            acc_id = self.history.get((scope, key))
+            if acc_id:
+                return self.by_id[acc_id], 'history'
+        acc = match_account(kind, self.accounts)
+        if acc:
+            return acc, 'name'
+        acc = keyword_account(kind, self.accounts)
+        if acc:
+            return acc, 'keyword'
+        if self.default is not None:
+            return self.default, 'default'
+        return None, ''
+
+
+SUGGESTION_LABELS = {
+    'history': 'كما سُجّل سابقاً',
+    'name': 'مطابق لاسم الحساب',
+    'keyword': 'كلمة مفتاحية',
+    'default': 'الحساب الافتراضي',
+}
 
 
 @dataclass
 class ImportRow:
     line: int                       # spreadsheet row number
+    serial: str = ''                # the "ت" column
     receipt_number: str = ''
+    raw_date: str = ''
     date: date = None
+    date_flag: str = ''             # '', 'text', 'invalid', 'missing'
     kind: str = ''
     amount: Decimal = None
-    account: Account = None
+    account_id: int = None
+    suggestion: str = ''
+    status: str = 'ok'              # ok / empty / damaged / existing
     errors: list = field(default_factory=list)
-    duplicate_of: list = field(default_factory=list)   # expense numbers / 'صف n'
-    expense: Expense = None
-    skipped: bool = False
+    warnings: list = field(default_factory=list)
+    existing: list = field(default_factory=list)     # expense numbers already in the project
+    include: bool = True
+
+    def to_dict(self):
+        return {
+            'line': self.line, 'serial': self.serial, 'receipt_number': self.receipt_number,
+            'raw_date': self.raw_date, 'date': self.date.isoformat() if self.date else '',
+            'date_flag': self.date_flag, 'kind': self.kind,
+            'amount': str(self.amount) if self.amount is not None else '',
+            'account_id': self.account_id, 'suggestion': self.suggestion, 'status': self.status,
+            'existing': self.existing,
+        }
+
+    @classmethod
+    def from_dict(cls, d):
+        row = cls(line=d['line'], serial=d['serial'], receipt_number=d['receipt_number'],
+                  raw_date=d['raw_date'], date_flag=d['date_flag'], kind=d['kind'],
+                  account_id=d['account_id'], suggestion=d['suggestion'], status=d['status'],
+                  existing=list(d.get('existing') or []))
+        row.date = date.fromisoformat(d['date']) if d['date'] else None
+        row.amount = Decimal(d['amount']) if d['amount'] else None
+        row.include = d.get('include', row.status == 'ok')
+        return row
+
+    @property
+    def selectable(self):
+        """Rows already in the project, empty or damaged rows can't be imported."""
+        return self.status == 'ok'
+
+    @property
+    def suggestion_label(self):
+        return SUGGESTION_LABELS.get(self.suggestion, '')
 
 
 @dataclass
@@ -196,18 +366,15 @@ class ImportResult:
     rows: list = field(default_factory=list)
     errors: list = field(default_factory=list)          # file-level problems
     created: list = field(default_factory=list)
+    total_in_sheet: Decimal = None                      # the "مجموع المصروفات" figure, if any
+
+    @property
+    def included(self):
+        return [r for r in self.rows if r.include and r.selectable]
 
     @property
     def row_errors(self):
-        return [r for r in self.rows if r.errors]
-
-    @property
-    def duplicates(self):
-        return [r for r in self.rows if r.duplicate_of]
-
-    @property
-    def skipped(self):
-        return [r for r in self.rows if r.skipped]
+        return [r for r in self.included if r.errors]
 
     @property
     def ok(self):
@@ -215,13 +382,34 @@ class ImportResult:
 
     @property
     def total(self):
-        return sum((r.amount for r in self.rows if r.amount and not r.skipped), ZERO)
+        return sum((r.amount for r in self.included if r.amount), ZERO)
+
+    def count(self, status):
+        return sum(1 for r in self.rows if r.status == status)
+
+    @property
+    def flagged_dates(self):
+        return sum(1 for r in self.rows if r.selectable and (r.date_flag or date_problem(r.date)))
+
+
+def _find_header(rows):
+    """(row index, {column key: cell index}) of the row containing "رقم الوصل"."""
+    wanted = {_norm(v): k for k, v in IMPORT_COLUMNS.items()}
+    marker = _norm(HEADER_MARKER)
+    for index, values in rows:
+        cells = [_norm(v) for v in (values or ())]
+        if marker in cells:
+            return index, {wanted[c]: i for i, c in enumerate(cells) if c in wanted}
+        if index >= 40:
+            break
+    return None, {}
 
 
 def read_expense_sheet(fileobj):
     """
-    Rows of the first worksheet as ImportRow objects (values parsed, not yet
-    validated against the database). File-level problems go in result.errors.
+    Rows of the first worksheet between the header row (the one containing
+    "رقم الوصل") and the "مجموع المصروفات" row, parsed and flagged but not
+    yet checked against the database.
     """
     from openpyxl import load_workbook
 
@@ -232,20 +420,11 @@ def read_expense_sheet(fileobj):
         result.errors.append('تعذّرت قراءة الملف - يجب أن يكون ملف Excel بصيغة ‎.xlsx')
         return result
     ws = wb.worksheets[0]
-
-    wanted = {_norm(v): k for k, v in IMPORT_COLUMNS.items()}
-    header_row, columns = None, {}
-    rows = ws.iter_rows(values_only=True)
-    for index, values in enumerate(rows, start=1):
-        found = {wanted[_norm(v)]: i for i, v in enumerate(values or ()) if _norm(v) in wanted}
-        if len(found) >= 2:
-            header_row, columns = index, found
-            break
-        if index >= 15:
-            break
+    rows = enumerate(ws.iter_rows(values_only=True), start=1)
+    header_row, columns = _find_header(rows)
     if header_row is None:
         wb.close()
-        result.errors.append('لم يتم العثور على صف العناوين: ' + '، '.join(IMPORT_COLUMNS.values()))
+        result.errors.append(f'لم يتم العثور على صف العناوين (الصف الذي فيه "{HEADER_MARKER}")')
         return result
     missing = [IMPORT_COLUMNS[k] for k in ('kind', 'amount') if k not in columns]
     if missing:
@@ -257,102 +436,161 @@ def read_expense_sheet(fileobj):
         i = columns.get(key)
         return values[i] if i is not None and i < len(values) else None
 
-    for line, values in enumerate(rows, start=header_row + 1):
+    end = _norm(END_MARKER)
+    damaged = _norm(DAMAGED_MARKER)
+    for line, values in rows:
         values = values or ()
+        texts = [_norm(v) for v in values]
+        if any(end in t for t in texts if t):
+            amounts = [_parse_amount(v) for v in values if isinstance(v, (int, float, Decimal))]
+            result.total_in_sheet = next((a for a in reversed(amounts) if a), None)
+            break
         if all(v is None or str(v).strip() == '' for v in values):
             continue
         if len(result.rows) >= MAX_IMPORT_ROWS:
             result.errors.append(f'الملف يحتوي أكثر من {MAX_IMPORT_ROWS} صف - قسّمه إلى ملفات أصغر')
             break
         row = ImportRow(line=line)
+        row.serial = _cell_text(get(values, 'serial'))
         row.receipt_number = _cell_text(get(values, 'receipt_number')).translate(ARABIC_DIGITS)[:50]
-        row.kind = _cell_text(get(values, 'kind'))
+        row.kind = _cell_text(get(values, 'kind'))[:200]
         raw_date = get(values, 'date')
-        row.date = _parse_date(raw_date) if raw_date not in (None, '') else None
-        if raw_date not in (None, '') and row.date is None:
-            row.errors.append(f'تاريخ غير مفهوم: {raw_date}')
-        raw_amount = get(values, 'amount')
-        row.amount = _parse_amount(raw_amount)
-        if row.amount is None:
-            row.errors.append('المبلغ مفقود أو غير صحيح' + (f': {raw_amount}' if raw_amount not in (None, '') else ''))
-        elif row.amount <= 0:
-            row.errors.append('المبلغ يجب أن يكون أكبر من صفر')
-        if not row.kind:
-            row.errors.append('نوع المصاريف فارغ')
+        row.raw_date = raw_date.strftime('%Y-%m-%d') if isinstance(raw_date, (date, datetime)) else _cell_text(raw_date)
+        row.date, row.date_flag = parse_sheet_date(raw_date)
+        row.amount = _parse_amount(get(values, 'amount'))
+
+        if any(damaged in t for t in texts if t):
+            row.status = 'damaged'
+        elif not row.kind and not row.amount:
+            row.status = 'empty'
         result.rows.append(row)
     wb.close()
     if not result.rows and not result.errors:
-        result.errors.append('لا توجد صفوف بيانات في الملف')
+        result.errors.append('لا توجد صفوف بيانات بين صف العناوين و"مجموع المصروفات"')
     return result
 
 
-def import_expenses(fileobj, *, project, user, default_account=None, default_date=None,
-                    paid_from=Expense.PAID_FROM_CASH, advance=None, skip_duplicates=True):
+def existing_in_project(project, rows):
     """
-    Read the sheet and create one DRAFT expense per row, all in one
-    transaction: if any row is invalid nothing is created. Duplicates (same
-    receipt number, amount and date - in the database or earlier in the file)
-    are skipped when skip_duplicates, otherwise created and reported.
+    {(receipt, amount, description): [expense numbers]} for rows already in
+    the project (any non-cancelled expense with the same receipt number,
+    amount and description). One query.
     """
+    keys = {(r.receipt_number.lower(), r.amount, _norm(r.kind)) for r in rows if r.amount is not None}
+    if not keys:
+        return {}
+    amounts = {k[1] for k in keys}
+    found = {}
+    qs = (Expense.objects.filter(project=project, amount__in=amounts).exclude(status='cancelled')
+          .values_list('receipt_number', 'amount', 'description', 'expense_number'))
+    for receipt, amount, description, number in qs:
+        key = ((receipt or '').strip().lower(), amount, _norm(description))
+        if key in keys:
+            found.setdefault(key, []).append(number)
+    return found
+
+
+def validate_row(row, accounts_by_id):
+    """Fill row.errors / row.warnings for a row that would be imported."""
+    row.errors, row.warnings = [], []
+    if not row.selectable:
+        return
+    problem = date_problem(row.date)
+    if problem:
+        row.errors.append(problem)
+    elif row.date_flag == 'text':
+        row.warnings.append(f'التاريخ مكتوب كنص "{row.raw_date}" - تأكد منه')
+    if row.amount is None:
+        row.errors.append('المبلغ مفقود أو غير صحيح')
+    elif row.amount <= 0:
+        row.errors.append('المبلغ يجب أن يكون أكبر من صفر')
+    if not row.kind:
+        row.errors.append('نوع المصاريف فارغ')
+    if not row.account_id or row.account_id not in accounts_by_id:
+        row.errors.append('اختر الحساب')
+
+
+def prepare_import(fileobj, *, project, default_account=None):
+    """Step 1: read, flag, find rows already in the project, suggest accounts."""
     result = read_expense_sheet(fileobj)
     if result.errors:
         return result
-
-    accounts = list(expense_accounts())
+    suggester = AccountSuggester(project, default_account)
+    existing = existing_in_project(project, result.rows)
     seen = {}
     for row in result.rows:
-        row.date = row.date or default_date
-        if row.date is None:
-            row.errors.append('تاريخ الوصل فارغ')
-        if row.kind:
-            row.account = match_account(row.kind, accounts) or default_account
-            if row.account is None:
-                row.errors.append(f'لا يوجد حساب مصروف باسم "{row.kind}" - اختر حساباً افتراضياً')
-        if row.errors or not row.receipt_number:
+        if row.status != 'ok':
+            row.include = False
             continue
-        key = (row.receipt_number.lower(), row.amount, row.date)
-        if key in seen:
-            row.duplicate_of.append(f'صف {seen[key]}')
-        else:
-            seen[key] = row.line
-        row.duplicate_of += [e.expense_number for e in find_duplicates(row.receipt_number, row.amount, row.date)]
-        if row.duplicate_of and skip_duplicates:
-            row.skipped = True
+        key = (row.receipt_number.lower(), row.amount, _norm(row.kind))
+        if key in existing:
+            row.status, row.existing, row.include = 'existing', existing[key], False
+            continue
+        account, row.suggestion = suggester.suggest(row.kind)
+        row.account_id = account.pk if account else None
+        validate_row(row, suggester.by_id)
+        if row.receipt_number and key in seen:
+            row.warnings.append(f'مكرر في الملف (الصف {seen[key]})')
+        seen.setdefault(key, row.line)
+    return result
 
+
+def apply_choices(result, data):
+    """Step 2: the user's ticks, dates and accounts from the preview form."""
+    accounts_by_id = {a.pk: a for a in expense_accounts()}
+    for i, row in enumerate(result.rows):
+        if not row.selectable:
+            row.include = False
+            continue
+        row.include = bool(data.get(f'row_{i}_include'))
+        raw = (data.get(f'row_{i}_date') or '').strip()
+        if raw:
+            try:
+                new_date = date.fromisoformat(raw)
+            except ValueError:
+                new_date = None
+            if new_date != row.date:
+                row.date, row.date_flag = new_date, ''
+        acc = (data.get(f'row_{i}_account') or '').strip()
+        row.account_id = int(acc) if acc.isdigit() else None
+        validate_row(row, accounts_by_id)
+    return accounts_by_id
+
+
+def create_imported(result, *, project, user, accounts_by_id, paid_from=Expense.PAID_FROM_CASH, advance=None):
+    """Create the ticked rows as DRAFT expenses, all or nothing."""
     if paid_from == Expense.PAID_FROM_ADVANCE:
         if advance is None:
             result.errors.append('اختر السلفة التي دُفعت منها المصاريف')
         elif result.total > advance.remaining:
             result.errors.append(
-                f'إجمالي الملف ({result.total}) أكبر من المتبقي في السلفة {advance.advance_number} ({advance.remaining})')
+                f'إجمالي الصفوف المختارة ({result.total}) أكبر من المتبقي في السلفة '
+                f'{advance.advance_number} ({advance.remaining})')
+    if not result.included:
+        result.errors.append('لم يتم اختيار أي صف')
     if not result.ok:
         return result
-
     with transaction.atomic():
-        for row in result.rows:
-            if row.skipped:
+        # rows added to the project by someone else since the preview
+        existing = existing_in_project(project, result.included)
+        for row in result.included:
+            if (row.receipt_number.lower(), row.amount, _norm(row.kind)) in existing:
                 continue
             expense = Expense(
-                date=row.date,
-                project=project,
+                date=row.date, project=project,
                 advance=advance if paid_from == Expense.PAID_FROM_ADVANCE else None,
-                paid_from=paid_from,
-                account=row.account,
-                description=row.kind,
-                receipt_number=row.receipt_number,
-                amount=row.amount,
-                amount_base=row.amount,
-                created_by=user,
-                updated_by=user,
+                paid_from=paid_from, account=accounts_by_id[row.account_id],
+                description=row.kind, receipt_number=row.receipt_number,
+                amount=row.amount, amount_base=row.amount,
+                created_by=user, updated_by=user,
             )
             expense.save()
-            row.expense = expense
             result.created.append(expense)
     return result
 
 
 def import_template():
-    """An empty .xlsx with the expected column headers."""
+    """An empty .xlsx in the company's standard layout."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
@@ -360,10 +598,16 @@ def import_template():
     ws = wb.active
     ws.title = 'المصاريف'
     ws.sheet_view.rightToLeft = True
+    ws.append(['كشف المصروفات'])
+    ws.append(['اسم المشروع:'])
+    ws.append([])
     ws.append(list(IMPORT_COLUMNS.values()))
-    for cell in ws[1]:
+    for cell in ws[4]:
         cell.font = Font(bold=True)
-    for col, width in zip('ABCD', (14, 14, 30, 16)):
+    ws.append([1, '', '', '', ''])
+    ws.append([])
+    ws.append(['', '', '', END_MARKER, '=SUM(E5:E5)'])
+    for col, width in zip('ABCDE', (6, 14, 14, 34, 16)):
         ws.column_dimensions[col].width = width
     out = BytesIO()
     wb.save(out)

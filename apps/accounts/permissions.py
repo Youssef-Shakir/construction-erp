@@ -88,6 +88,21 @@ def can_edit_draft(user):
     return user.is_authenticated
 
 
+def can_edit_document(user, obj):
+    """
+    Drafts only. A DataEntry clerk edits only the drafts they entered
+    themselves; accountants and the owner edit any draft.
+    """
+    if not user.is_authenticated or getattr(obj, 'status', 'draft') != 'draft':
+        return False
+    if is_data_entry_only(user):
+        return getattr(obj, 'created_by_id', None) == user.pk
+    return True
+
+
+NOT_YOUR_DRAFT = 'يمكنك تعديل المسودات التي أدخلتها أنت فقط'
+
+
 def can_upload_attachments(user):
     """Check if user can upload attachments."""
     return user.is_authenticated

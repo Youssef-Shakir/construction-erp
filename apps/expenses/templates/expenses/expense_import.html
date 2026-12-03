@@ -15,39 +15,33 @@
 {% endblock %}
 
 {% block content %}
+{% if not result %}
+{# ---------------------------------------------------------------- step 1 #}
 <div class="max-w-3xl space-y-4">
     <div class="panel p-4 text-sm text-gray-700">
-        <p>ملف Excel ‎(.xlsx) فيه الأعمدة:
-            {% for c in columns %}<strong>{{ c }}</strong>{% if not forloop.last %}، {% endif %}{% endfor %}.
-            كل صف يصبح <strong>مصروفاً مسودة</strong> على المشروع المختار، ولا يُرحَّل شيء حتى يعتمده المدير.</p>
-        <p class="mt-1 text-gray-500">"نوع المصاريف" يُطابَق مع اسم أو رمز حساب المصروف؛ إن لم يطابق يُستخدم الحساب الافتراضي.
-            إذا كان في الملف خطأ في أي صف لا يُستورد أي صف.</p>
+        <p>كشف المصروفات بالشكل المعتاد: صف عناوين فيه
+            {% for c in columns %}<strong>{{ c }}</strong>{% if not forloop.last %}، {% endif %}{% endfor %}،
+            والقراءة تتوقف عند صف <strong>"مجموع المصروفات"</strong>. أي سطور فوق صف العناوين (اسم المشروع، التاريخ...) تُتجاهل.</p>
+        <p class="mt-1 text-gray-500">بعد الرفع تظهر معاينة: لكل سطر حساب مقترح يمكنك تغييره، وتُؤشَّر التواريخ الخاطئة والسطور الفارغة أو التالفة
+            والسطور الموجودة مسبقاً في المشروع. لا يُنشأ شيء قبل الضغط على "إنشاء المسودات".</p>
         <a href="?template=1" class="inline-block mt-2 text-primary-600 hover:underline">تنزيل نموذج فارغ</a>
     </div>
 
     <form method="post" enctype="multipart/form-data" class="form-card">
         {% csrf_token %}
+        <input type="hidden" name="step" value="upload">
         <div class="form-section">
-            {% if form.non_field_errors %}{% for err in form.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}{% endif %}
+            {% for err in form.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}
             <div class="form-grid">
-                <div class="form-group sm:col-span-2">
-                    <label class="form-label" for="{{ form.file.id_for_label }}">{{ form.file.label }} <span class="text-red-500">*</span></label>
-                    {{ form.file }}
-                    {% if form.file.errors %}<p class="form-error">{{ form.file.errors.0 }}</p>{% endif %}
-                </div>
                 <div class="form-group sm:col-span-2">
                     <label class="form-label" for="{{ form.project.id_for_label }}">{{ form.project.label }} <span class="text-red-500">*</span></label>
                     {{ form.project }}
                     {% if form.project.errors %}<p class="form-error">{{ form.project.errors.0 }}</p>{% endif %}
                 </div>
-                <div class="form-group">
-                    <label class="form-label" for="{{ form.default_account.id_for_label }}">{{ form.default_account.label }}</label>
-                    {{ form.default_account }}
-                    <p class="text-xs text-gray-500 mt-1">{{ form.default_account.help_text }}</p>
-                </div>
-                <div class="form-group">
-                    <label class="form-label" for="{{ form.default_date.id_for_label }}">{{ form.default_date.label }}</label>
-                    {{ form.default_date }}
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.file.id_for_label }}">{{ form.file.label }} <span class="text-red-500">*</span></label>
+                    {{ form.file }}
+                    {% for err in form.file.errors %}<p class="form-error">{{ err }}</p>{% endfor %}
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="{{ form.paid_from.id_for_label }}">{{ form.paid_from.label }}</label>
@@ -58,57 +52,137 @@
                     {{ form.advance }}
                     {% if form.advance.errors %}<p class="form-error">{{ form.advance.errors.0 }}</p>{% endif %}
                 </div>
-                <label class="flex items-center gap-2 text-sm sm:col-span-2">
-                    {{ form.skip_duplicates }} {{ form.skip_duplicates.label }}
-                    <span class="text-xs text-gray-500">(نفس رقم الوصل والمبلغ والتاريخ موجود مسبقاً أو مكرر في الملف)</span>
-                </label>
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.default_account.id_for_label }}">{{ form.default_account.label }}</label>
+                    {{ form.default_account }}
+                    <p class="text-xs text-gray-500 mt-1">{{ form.default_account.help_text }}</p>
+                </div>
             </div>
         </div>
         <div class="form-actions">
             <a href="{% url 'expenses:list' %}" class="btn btn-secondary">إلغاء</a>
-            <button type="submit" class="btn btn-primary">استيراد كمسودات</button>
+            <button type="submit" class="btn btn-primary">معاينة</button>
         </div>
     </form>
+</div>
 
-    {% if result %}
-    <div class="panel">
-        {% for err in result.errors %}<div class="notice notice-error m-3">{{ err }}</div>{% endfor %}
-        {% if result.row_errors %}
-        <div class="notice notice-error m-3">لم يُستورد شيء: صحّح الصفوف التالية في الملف ثم أعد المحاولة.</div>
-        {% elif result.created %}
-        <div class="notice notice-success m-3">تم إنشاء {{ result.created|length }} مصروف كمسودات.
-            {% if result.duplicates %}راجع الصفوف المكررة أدناه.{% endif %}</div>
-        {% endif %}
-        {% if result.rows %}
-        <table class="data-table">
+{% else %}
+{# ---------------------------------------------------------------- step 2 #}
+<form method="post" class="space-y-3" data-import-preview>
+    {% csrf_token %}
+    <div class="panel p-3 text-sm flex flex-wrap gap-x-6 gap-y-1 items-center">
+        <span>المشروع: <strong class="font-mono">{{ project.code }}</strong> {{ project.name }}</span>
+        <span>الملف: {{ state.filename }}</span>
+        <span>سطور جاهزة: <strong>{{ statuses.ok }}</strong></span>
+        {% if statuses.existing %}<span class="text-gray-600">موجودة مسبقاً (تُتخطى): <strong>{{ statuses.existing }}</strong></span>{% endif %}
+        {% if statuses.empty %}<span class="text-gray-600">فارغة: <strong>{{ statuses.empty }}</strong></span>{% endif %}
+        {% if statuses.damaged %}<span class="text-gray-600">تالفة: <strong>{{ statuses.damaged }}</strong></span>{% endif %}
+        {% if result.flagged_dates %}<span class="text-yellow-800">تواريخ تحتاج مراجعة: <strong>{{ result.flagged_dates }}</strong></span>{% endif %}
+        {% if state.total_in_sheet %}<span>مجموع الكشف: <span class="money">{{ state.total_in_sheet|amount }}</span></span>{% endif %}
+        <span>مجموع المحدد: <strong class="money" data-selected-total>{{ result.total|amount }}</strong></span>
+    </div>
+    {% for err in result.errors %}<div class="notice notice-error">{{ err }}</div>{% endfor %}
+
+    <div class="panel overflow-x-auto">
+        <table class="data-table import-preview">
             <thead>
                 <tr>
-                    <th>الصف</th><th>رقم الوصل</th><th>التاريخ</th><th>نوع المصاريف</th><th>الحساب</th>
-                    <th class="text-left">المبلغ</th><th>النتيجة</th>
+                    <th class="w-8"><input type="checkbox" class="form-checkbox" data-check-all checked aria-label="تحديد الكل"></th>
+                    <th>ت</th>
+                    <th>رقم الوصل</th>
+                    <th>تاريخ الوصل</th>
+                    <th>نوع المصاريف</th>
+                    <th class="text-left">المبلغ</th>
+                    <th>الحساب</th>
+                    <th>ملاحظات</th>
                 </tr>
             </thead>
             <tbody>
                 {% for row in result.rows %}
-                {% if row.errors or row.duplicate_of or not result.created %}
-                <tr>
-                    <td>{{ row.line }}</td>
+                {% with i=forloop.counter0 %}
+                <tr class="{% if not row.selectable %}row-muted{% elif row.errors and row.include %}row-error{% elif row.warnings %}row-warning{% endif %}"
+                    data-amount="{{ row.amount|default_if_none:'' }}">
+                    <td>
+                        {% if row.selectable %}
+                        <input type="checkbox" name="row_{{ i }}_include" value="1" class="form-checkbox" data-row-check
+                               {% if row.include %}checked{% endif %} aria-label="استيراد السطر {{ row.line }}">
+                        {% endif %}
+                    </td>
+                    <td class="text-gray-500">{{ row.serial|default:row.line }}</td>
                     <td class="font-mono">{{ row.receipt_number|default:"—" }}</td>
-                    <td class="whitespace-nowrap">{{ row.date|date:"Y-m-d"|default:"—" }}</td>
-                    <td>{{ row.kind }}</td>
-                    <td class="font-mono" title="{{ row.account.name }}">{{ row.account.code|default:"—" }}</td>
+                    <td>
+                        {% if row.selectable %}
+                        <input type="date" name="row_{{ i }}_date" value="{{ row.date|date:'Y-m-d' }}"
+                               class="form-input py-1 {% if row.date_flag %}input-flag{% endif %}"
+                               aria-label="تاريخ السطر {{ row.line }}">
+                        {% if row.date_flag and row.raw_date %}<span class="block text-xs text-gray-500">في الملف: {{ row.raw_date }}</span>{% endif %}
+                        {% else %}{{ row.raw_date|default:"—" }}{% endif %}
+                    </td>
+                    <td>{{ row.kind|default:"—" }}</td>
                     <td class="money">{{ row.amount|amount }}</td>
+                    <td>
+                        {% if row.selectable %}
+                        <select name="row_{{ i }}_account" class="form-select py-1" data-row-account data-kind="{{ row.kind }}"
+                                aria-label="حساب السطر {{ row.line }}">
+                            <option value="">— اختر —</option>
+                            {% for acc in accounts %}<option value="{{ acc.pk }}" {% if acc.pk == row.account_id %}selected{% endif %}>{{ acc.code }} {{ acc.name }}</option>{% endfor %}
+                        </select>
+                        {% if row.suggestion_label %}<span class="block text-xs text-gray-500">{{ row.suggestion_label }}</span>{% endif %}
+                        {% endif %}
+                    </td>
                     <td class="text-xs">
+                        {% if row.status == 'existing' %}<span class="text-gray-600">موجود في المشروع: {{ row.existing|join:"، " }} - يُتخطى</span>
+                        {% elif row.status == 'empty' %}<span class="text-gray-600">سطر فارغ - يُتخطى</span>
+                        {% elif row.status == 'damaged' %}<span class="text-gray-600">تالف - يُتخطى</span>{% endif %}
                         {% for e in row.errors %}<span class="block text-red-700">{{ e }}</span>{% endfor %}
-                        {% if row.duplicate_of %}<span class="block text-yellow-800">مكرر مع {{ row.duplicate_of|join:"، " }}{% if row.skipped %} - تم التخطي{% endif %}</span>{% endif %}
-                        {% if row.expense %}<a href="{% url 'expenses:detail' row.expense.pk %}" class="text-primary-600 hover:underline font-mono">{{ row.expense.expense_number }}</a>{% endif %}
+                        {% for w in row.warnings %}<span class="block text-yellow-800">{{ w }}</span>{% endfor %}
                     </td>
                 </tr>
-                {% endif %}
+                {% endwith %}
                 {% endfor %}
             </tbody>
         </table>
-        {% endif %}
     </div>
-    {% endif %}
-</div>
+
+    <div class="form-actions">
+        <button type="submit" name="step" value="cancel" class="btn btn-secondary" formnovalidate>إلغاء والبدء من جديد</button>
+        <button type="submit" name="step" value="confirm" class="btn btn-primary">إنشاء المسودات</button>
+    </div>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if result %}
+<script>
+(function () {
+    var form = document.querySelector('[data-import-preview]');
+    if (!form) return;
+    var decimals = parseInt(document.body.dataset.moneyDecimals || '2', 10);
+    function total() {
+        var sum = 0;
+        form.querySelectorAll('[data-row-check]').forEach(function (c) {
+            if (c.checked) sum += parseFloat(c.closest('tr').dataset.amount) || 0;
+        });
+        form.querySelector('[data-selected-total]').textContent =
+            sum.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
+    form.addEventListener('change', function (e) {
+        var t = e.target;
+        if (t.matches('[data-check-all]')) {
+            form.querySelectorAll('[data-row-check]').forEach(function (c) { c.checked = t.checked; });
+        }
+        // a changed account applies to the other lines with the same description
+        // that the user hasn't changed by hand
+        if (t.matches('[data-row-account]')) {
+            t.dataset.touched = '1';
+            form.querySelectorAll('[data-row-account]').forEach(function (s) {
+                if (s !== t && !s.dataset.touched && s.dataset.kind === t.dataset.kind) s.value = t.value;
+            });
+        }
+        total();
+    });
+})();
+</script>
+{% endif %}
 {% endblock %}

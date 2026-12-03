@@ -15,7 +15,7 @@
         </div>
         <div class="flex items-center gap-2">
             {% if funding.status == 'draft' %}
-            <a href="{% url 'payments:funding_edit' funding.pk %}" class="btn btn-secondary btn-sm">تعديل</a>
+            {% if funding|editable_by:request.user %}<a href="{% url 'payments:funding_edit' funding.pk %}" class="btn btn-secondary btn-sm">تعديل</a>{% endif %}
             {% if can_post %}
             <form method="post" action="{% url 'payments:funding_post' funding.pk %}" class="inline">{% csrf_token %}
                 <button type="submit" class="btn btn-primary btn-sm">ترحيل</button>

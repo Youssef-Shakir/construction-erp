@@ -11,7 +11,7 @@ from django.core.paginator import Paginator
 from django.utils import timezone
 from django.contrib.contenttypes.models import ContentType
 
-from apps.accounts.permissions import can_post_document, posting_permission_required
+from apps.accounts.permissions import NOT_YOUR_DRAFT, can_edit_document, can_post_document, posting_permission_required
 from apps.accounting.posting import PostingError
 from apps.core.models import Attachment
 from apps.core.attachments import attach_from_request
@@ -107,6 +107,9 @@ def payment_edit(request, pk):
 
     if payment.status != 'draft':
         messages.error(request, 'لا يمكن تعديل دفعة مرحّلة')
+        return redirect('payments:detail', pk=pk)
+    if not can_edit_document(request.user, payment):
+        messages.error(request, NOT_YOUR_DRAFT)
         return redirect('payments:detail', pk=pk)
 
     if request.method == 'POST':
@@ -369,6 +372,9 @@ def funding_edit(request, pk):
     funding = get_object_or_404(OwnerFunding, pk=pk)
     if funding.status != 'draft':
         messages.error(request, 'لا يمكن تعديل مستند مرحّل')
+        return redirect('payments:funding_detail', pk=pk)
+    if not can_edit_document(request.user, funding):
+        messages.error(request, NOT_YOUR_DRAFT)
         return redirect('payments:funding_detail', pk=pk)
     if request.method == 'POST':
         form = OwnerFundingForm(request.POST, instance=funding)

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ bill.bill_number }}{% endblock %}
 {% block page_title %}فاتورة مورد: {{ bill.bill_number }}{% endblock %}
@@ -24,7 +25,7 @@
         </div>
         <div class="flex items-center gap-2">
             {% if bill.status == 'draft' %}
-                <a href="{% url 'bills:edit' bill.pk %}" class="btn btn-secondary btn-sm">تعديل</a>
+                {% if bill|editable_by:request.user %}<a href="{% url 'bills:edit' bill.pk %}" class="btn btn-secondary btn-sm">تعديل</a>{% endif %}
                 {% if can_post %}
                 <form method="post" action="{% url 'bills:post' bill.pk %}" class="inline">
                     {% csrf_token %}

@@ -527,3 +527,36 @@ class TestProjectList:
         resp = client.get(reverse('projects:list'), {'q': books['project'].code})
         project = [p for p in resp.context['projects'] if p.pk == books['project'].pk][0]
         assert project.costs >= D('123456')
+
+
+# ===========================================================================
+# Upload failures are logged and reported; check_uploads diagnoses the server
+# ===========================================================================
+class TestUploadDiagnostics:
+    def test_storage_failure_logged_with_traceback_and_shown(self, client, books, owner, caplog, monkeypatch):
+        from django.core.files.storage import FileSystemStorage
+
+        def boom(*a, **k):
+            raise OSError('bucket unreachable')
+        monkeypatch.setattr(FileSystemStorage, '_save', boom)
+        client.force_login(owner)
+        with caplog.at_level('ERROR', logger='apps.core.views'):
+            resp = upload(client, books['project'], pdf_file())
+        assert resp.status_code == 500 and resp['X-Swap-Error'] == '1'
+        assert 'تعذّر حفظ الملف' in resp.content.decode()
+        rec = [r for r in caplog.records if 'Attachment upload failed' in r.getMessage()][0]
+        assert rec.exc_info and 'contract.pdf' in rec.getMessage() and 'project' in rec.getMessage()
+        assert not list(attachments_for(books['project']))
+
+    def test_check_uploads_command(self, books, owner, django_user_model):
+        django_user_model.objects.create_superuser(email='root@x.com', password='x', first_name='r', last_name='r')
+        exp = Expense.objects.create(date=date(2026, 11, 20), project=books['project'], account=books['materials'],
+                                     description='x', amount=D('5'), amount_base=D('5'))
+        out = StringIO()
+        call_command('check_uploads', '--test-upload', f'--project={books["project"].pk}',
+                     f'--expense={exp.pk}', stdout=out)
+        text = out.getvalue()
+        assert 'All upload checks passed' in text
+        assert text.count('is in the attachments list') == 4
+        from apps.core.models import Attachment
+        assert not Attachment.objects.exists()          # cleaned up

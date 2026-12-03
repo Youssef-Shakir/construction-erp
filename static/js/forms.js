@@ -166,5 +166,14 @@
     init(document);
   }
   document.addEventListener('htmx:afterSwap', function (e) { init(e.target); });
+  // Error responses that carry a message for the user (X-Swap-Error: 1),
+  // e.g. a failed attachment upload: show them instead of dropping them.
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    var xhr = e.detail.xhr;
+    if (xhr && xhr.status >= 400 && xhr.getResponseHeader('X-Swap-Error')) {
+      e.detail.shouldSwap = true;
+      e.detail.isError = false;
+    }
+  });
   window.ERPForms = { init: init, group: group };
 })();

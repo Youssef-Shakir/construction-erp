@@ -246,7 +246,10 @@ LOGGING = {
     },
     'root': {'handlers': ['console'], 'level': config('LOG_LEVEL', default='INFO')},
     'loggers': {
+        # Every 500 is logged with its traceback (to stdout -> `docker compose logs erp`),
+        # whatever DEBUG is. 4xx are WARNING lines without a traceback.
         'django.request': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        'apps': {'handlers': ['console'], 'level': config('LOG_LEVEL', default='INFO'), 'propagate': False},
         # PDF rendering: only real problems, not every layout step
         'weasyprint': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
         'fontTools': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},

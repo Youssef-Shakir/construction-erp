@@ -1,6 +1,8 @@
 """
 Views for core app - company settings, partners, documents/attachments.
 """
+import logging
+
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -24,6 +26,8 @@ from .attachments import (
 )
 from .models import CompanySettings, Partner, Attachment
 from .forms import CompanySettingsForm, PartnerForm, PartnerQuickForm, AttachmentForm
+
+logger = logging.getLogger(__name__)
 
 
 @login_required
@@ -222,13 +226,18 @@ def _document_from_post(request):
     return content_type, obj
 
 
-def _render_attachment_list(request, content_type, obj, notices=None):
-    return render(request, 'partials/attachment_list.html', {
+def _render_attachment_list(request, content_type, obj, notices=None, status=200):
+    response = render(request, 'partials/attachment_list.html', {
         'attachments': attachments_for(obj),
         'content_type_id': content_type.pk,
         'object_id': obj.pk,
         'notices': notices or [],
-    })
+    }, status=status)
+    if status >= 400:
+        # HTMX doesn't swap error responses by default: mark it, so the
+        # notice still shows in the attachments tab.
+        response['X-Swap-Error'] = '1'     # see static/js/forms.js (htmx:beforeSwap)
+    return response
 
 
 @login_required
@@ -250,15 +259,27 @@ def attachment_upload(request):
         source = request.POST.get('upload_source', 'upload')
         if source not in ('upload', 'camera', 'scanner'):
             source = 'upload'
-        prepared, errors = prepare_files(
-            files,
-            combine_images=bool(request.POST.get('combine_images')),
-            combined_name=request.POST.get('combined_name', '').strip() or None,
-        )
-        created, skipped = store_attachments(
-            prepared, target=obj, user=request.user, source=source,
-            description=request.POST.get('description', ''),
-        )
+        try:
+            prepared, errors = prepare_files(
+                files,
+                combine_images=bool(request.POST.get('combine_images')),
+                combined_name=request.POST.get('combined_name', '').strip() or None,
+            )
+            created, skipped = store_attachments(
+                prepared, target=obj, user=request.user, source=source,
+                description=request.POST.get('description', ''),
+            )
+        except Exception:
+            # Storage (MinIO/S3, disk), database or conversion failure: log the
+            # full traceback with what was being uploaded, and tell the user in
+            # the attachments tab instead of an empty HTMX 500.
+            logger.exception(
+                'Attachment upload failed: %s #%s, files=%s, sizes=%s, storage=%s, user=%s',
+                content_type.model, obj.pk, [f.name for f in files], [f.size for f in files],
+                settings.STORAGES['default']['BACKEND'], request.user.pk,
+            )
+            notices.append(('error', 'تعذّر حفظ الملف على الخادم. تم تسجيل الخطأ - أبلغ مدير النظام.'))
+            return _render_attachment_list(request, content_type, obj, notices, status=500)
         notices += [('error', e) for e in errors]
         if skipped:
             notices.append(('warning', 'ملفات مكررة لم تُرفع: ' + '، '.join(skipped)))

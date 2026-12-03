@@ -43,6 +43,8 @@ ATTACHABLE_DOCUMENTS = {
     'invoice': ('invoicing.Invoice', 'invoice_number', 'فاتورة عميل', 'invoicing:detail'),
     'bill': ('invoicing.Bill', 'bill_number', 'فاتورة مورد', 'bills:detail'),
     'payment': ('payments.Payment', 'payment_number', 'دفعة', 'payments:detail'),
+    'owner_funding': ('payments.OwnerFunding', 'funding_number', 'تمويل من المالك', 'payments:funding_detail'),
+    'project': ('projects.Project', 'code', 'مشروع', 'projects:detail'),
 }
 
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -370,7 +372,7 @@ def find_document_by_number(number):
 def document_is_locked(obj):
     """Posted/closed/cancelled documents: their evidence must not silently disappear."""
     status = getattr(obj, 'status', None)
-    return status is not None and status != 'draft'
+    return status in ('posted', 'closed', 'cancelled')
 
 
 # --------------------------------------------------------------------------

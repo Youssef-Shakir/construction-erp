@@ -15,7 +15,10 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 
 _INSECURE_KEY = 'django-insecure-dev-only-key-do-not-use-in-production'
 SECRET_KEY = config('SECRET_KEY', default=_INSECURE_KEY if DEBUG else '')
-if not SECRET_KEY or (not DEBUG and SECRET_KEY == _INSECURE_KEY):
+# The key must be FIXED (from .env), never generated at startup: sessions and
+# password-reset links are signed with it, so a new key logs everyone out.
+# The .env.example placeholders ("change-me...") are refused as well.
+if not SECRET_KEY or (not DEBUG and (SECRET_KEY == _INSECURE_KEY or SECRET_KEY.startswith('change-me'))):
     raise ImproperlyConfigured(
         'SECRET_KEY must be set in production. Generate one with: '
         'python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"'
@@ -209,8 +212,13 @@ LOGIN_URL = 'accounts:login'
 LOGIN_REDIRECT_URL = 'dashboard:home'
 LOGOUT_REDIRECT_URL = 'accounts:login'
 
-# Session settings
-SESSION_COOKIE_AGE = config('SESSION_COOKIE_AGE', default=8 * 3600, cast=int)  # one working day
+# Session settings. Sessions live in PostgreSQL (not process memory), so a
+# deploy or restart does not log anyone out as long as SECRET_KEY stays the same.
+SESSION_ENGINE = config('SESSION_ENGINE', default='django.contrib.sessions.backends.db')
+SESSION_COOKIE_AGE = config('SESSION_COOKIE_AGE', default=12 * 3600, cast=int)
+# The expiry slides with activity: someone working all day isn't logged out
+# 8 hours after signing in, only after SESSION_COOKIE_AGE of inactivity.
+SESSION_SAVE_EVERY_REQUEST = config('SESSION_SAVE_EVERY_REQUEST', default=True, cast=bool)
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 
 # Security headers / HTTPS (active whenever DEBUG is off)

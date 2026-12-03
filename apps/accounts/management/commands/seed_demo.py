@@ -103,6 +103,8 @@ class Command(BaseCommand):
             ('1010', 'البنك', 'Bank', 'asset', False),
             ('1100', 'العملاء', 'Accounts Receivable', 'asset', True),
             ('1200', 'سلف الموظفين', 'Advances to Employees', 'asset', True),
+            ('1530', 'المعدات والآليات', 'Machinery & Equipment', 'asset', False),
+            ('1560', 'الأجهزة والكاميرات', 'Devices & Cameras', 'asset', False),
 
             # Liabilities
             ('2000', 'الموردين', 'Accounts Payable', 'liability', True),

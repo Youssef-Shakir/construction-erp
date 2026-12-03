@@ -155,3 +155,112 @@ class TestSessions:
 class TestDates:
     def test_baghdad(self):
         assert django_settings.TIME_ZONE == 'Asia/Baghdad' and django_settings.USE_TZ
+
+
+# ===========================================================================
+# 2. Accounting gaps
+# ===========================================================================
+def lines_of(entry):
+    return sorted((l.account.code, l.debit, l.credit, l.project_id) for l in entry.lines.all())
+
+
+class TestFixedAssets:
+    def test_asset_account_offered_and_posts_to_balance_sheet(self, client, books, owner):
+        roller = Account.objects.get(code='1530')
+        client.force_login(owner)
+        page = client.get(reverse('expenses:create')).content.decode()
+        assert 'شراء أصل' in page and '1530' in page
+        resp = client.post(reverse('expenses:create'), {
+            'project': books['project'].pk, 'date': '2026-11-20', 'description': 'شراء رولر',
+            'amount': '12,000,000', 'account': roller.pk, 'paid_from': 'cash'})
+        assert resp.status_code == 302, resp.content.decode()[:500]
+        exp = Expense.objects.get(description='شراء رولر')
+        exp.post(owner)
+        assert ('1530', D('12000000'), D('0'), books['project'].pk) in lines_of(exp.journal_entry)
+        assert exp.is_asset_purchase
+
+    def test_other_asset_accounts_still_refused(self, books, owner):
+        from django.core.exceptions import ValidationError
+        exp = Expense(date=date(2026, 11, 20), description='x', amount=D('5'), amount_base=D('5'),
+                      account=books['cash'], project=books['project'])
+        with pytest.raises(ValidationError):
+            exp.full_clean(exclude=['expense_number'])
+
+
+class TestSplit:
+    def test_split_amounts_add_up(self):
+        from apps.expenses.services import split_amounts
+        a = split_amounts(D('1000000'), [D(1), D(1), D(1)])
+        assert sum(a) == D('1000000') and a[0] == a[1]
+        assert split_amounts(D('900'), [D(50), D(30), D(20)]) == [D('450'), D('270'), D('180')]
+
+    def test_equal_split_creates_drafts(self, client, books, owner):
+        client.force_login(owner)
+        resp = client.post(reverse('expenses:split'), {
+            'date': '2026-11-30', 'description': 'إيجار المكتب', 'total': '3,000,000',
+            'account': books['labor'].pk, 'paid_from': 'cash', 'mode': 'equal',
+            'share_project': [books['project'].pk, books['project2'].pk]})
+        assert resp.status_code == 302, resp.content.decode()[:800]
+        rows = Expense.objects.filter(split_ref__startswith='SPL-')
+        assert rows.count() == 2 and {r.amount for r in rows} == {D('1500000')}
+        assert all(r.status == 'draft' for r in rows)
+        assert {r.project_id for r in rows} == {books['project'].pk, books['project2'].pk}
+
+    def test_percent_must_total_100(self, client, books, owner):
+        client.force_login(owner)
+        p1, p2 = books['project'].pk, books['project2'].pk
+        resp = client.post(reverse('expenses:split'), {
+            'date': '2026-11-30', 'description': 'مولدة', 'total': '1000',
+            'account': books['labor'].pk, 'paid_from': 'cash', 'mode': 'percent',
+            'share_project': [p1, p2], f'pct_{p1}': '60', f'pct_{p2}': '30'})
+        assert resp.status_code == 200 and '100%' in resp.content.decode()
+        resp = client.post(reverse('expenses:split'), {
+            'date': '2026-11-30', 'description': 'مولدة', 'total': '1000',
+            'account': books['labor'].pk, 'paid_from': 'cash', 'mode': 'percent',
+            'share_project': [p1, p2], f'pct_{p1}': '70', f'pct_{p2}': '30'})
+        assert resp.status_code == 302
+        assert sorted(Expense.objects.filter(description__startswith='مولدة').values_list('amount', flat=True)) == [D('300'), D('700')]
+
+
+class TestTransfer:
+    def _posted(self, books, owner):
+        exp = Expense.objects.create(date=date(2026, 11, 20), project=books['project'], account=books['materials'],
+                                     description='اسمنت', amount=D('500000'), amount_base=D('500000'))
+        exp.post(owner)
+        return exp
+
+    def test_transfer_reverses_and_reposts(self, client, books, owner):
+        from django.db.models import Sum
+        from apps.accounting.models import JournalLine
+
+        def cost(p):
+            agg = JournalLine.objects.filter(project=p, account__code='5000', entry__is_posted=True) \
+                .aggregate(d=Sum('debit'), c=Sum('credit'))
+            return (agg['d'] or 0) - (agg['c'] or 0)
+        before1, before2 = cost(books['project']), cost(books['project2'])
+        exp = self._posted(books, owner)
+        old = exp.journal_entry
+        client.force_login(owner)
+        resp = client.post(reverse('expenses:transfer', args=[exp.pk]),
+                           {'project': books['project2'].pk, 'reason': 'سُجّل خطأ'})
+        assert resp.status_code == 302
+        exp.refresh_from_db(); old.refresh_from_db()
+        assert exp.project == books['project2'] and old.is_reversed
+        assert ('5000', D('500000'), D('0'), books['project2'].pk) in lines_of(exp.journal_entry)
+        t = exp.transfers.get()
+        assert t.from_project == books['project'] and t.to_project == books['project2'] and t.transferred_by == owner
+        page = client.get(reverse('expenses:detail', args=[exp.pk])).content.decode()
+        assert 'سجل النقل' in page and 'سُجّل خطأ' in page
+        assert cost(books['project']) == before1
+        assert cost(books['project2']) == before2 + D('500000')
+        assert exp.history.count() >= 2
+
+    def test_transfer_needs_reason_and_posting_rights(self, client, books, owner, clerk):
+        exp = self._posted(books, owner)
+        from apps.accounting.posting import PostingError
+        with pytest.raises(PostingError):
+            exp.transfer_to(books['project2'], user=owner, reason='')
+        client.force_login(clerk)
+        client.post(reverse('expenses:transfer', args=[exp.pk]), {'project': books['project2'].pk, 'reason': 'x'})
+        exp.refresh_from_db()
+        assert exp.project == books['project']

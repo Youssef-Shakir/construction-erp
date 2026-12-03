@@ -40,6 +40,7 @@
         <div class="page-actions">
             <a href="?{{ export_query }}{% if export_query %}&{% endif %}export=xlsx" class="btn btn-secondary btn-sm">تصدير Excel</a>
             <a href="{% url 'expenses:import' %}" class="btn btn-secondary btn-sm">استيراد</a>
+            <a href="{% url 'expenses:split' %}" class="btn btn-secondary btn-sm">توزيع على مشاريع</a>
             <a href="{% url 'expenses:create' %}" class="btn btn-primary btn-sm">+ مصروف جديد</a>
         </div>
     </div>
@@ -72,7 +73,7 @@
                         {% else %}<span class="text-gray-400" title="مصروف على الشركة">—</span>{% endif %}
                         {% if expense.advance %}<span class="type-chip type-advance" title="سلفة {{ expense.advance.advance_number }}">سلفة</span>{% elif expense.paid_from == 'bank' %}<span class="type-chip" title="دُفع من البنك">بنك</span>{% endif %}
                     </td>
-                    <td class="whitespace-nowrap font-mono" title="{{ expense.account.code }} - {{ expense.account.name }}">{{ expense.account.code }}</td>
+                    <td class="whitespace-nowrap font-mono" title="{{ expense.account.code }} - {{ expense.account.name }}">{{ expense.account.code }}{% if expense.account.account_type_id and expense.account.code|slice:":2" == "15" %} <span class="type-chip" title="شراء أصل">أصل</span>{% endif %}{% if expense.split_ref %} <span class="type-chip" title="{{ expense.split_ref }}">توزيع</span>{% endif %}</td>
                     <td class="cell-truncate" title="{{ expense.description }}">{{ expense.description }}</td>
                     <td class="font-mono text-xs whitespace-nowrap">
                         {{ expense.receipt_number|default:"—" }}

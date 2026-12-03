@@ -148,6 +148,51 @@
         {% endif %}
     </div>
 
+    {% if split_siblings %}
+    <div class="panel p-4 mb-4 text-sm">
+        جزء من توزيع <a href="{% url 'expenses:list' %}?q={{ expense.split_ref }}" class="font-mono text-primary-600 hover:underline">{{ expense.split_ref }}</a> —
+        الحصص الأخرى:
+        {% for s in split_siblings %}<a href="{% url 'expenses:detail' s.pk %}" class="font-mono text-primary-600 hover:underline">{{ s.expense_number }}</a> ({{ s.project.code|default:"الشركة" }}، <span class="money">{{ s.amount|amount }}</span>){% if not forloop.last %}، {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if transfer_form %}
+    <details class="panel p-4 mb-4">
+        <summary class="cursor-pointer text-sm font-medium">نقل إلى مشروع آخر</summary>
+        <form method="post" action="{% url 'expenses:transfer' expense.pk %}" class="form-grid mt-3"
+              onsubmit="return confirm('سيُلغى القيد الحالي بقيد عكسي ويُسجَّل قيد جديد على المشروع الجديد. متابعة؟');">
+            {% csrf_token %}
+            <div class="form-group"><label class="form-label" for="{{ transfer_form.project.id_for_label }}">{{ transfer_form.project.label }}</label>{{ transfer_form.project }}</div>
+            <div class="form-group"><label class="form-label" for="{{ transfer_form.reason.id_for_label }}">{{ transfer_form.reason.label }}</label>{{ transfer_form.reason }}</div>
+            <div class="sm:col-span-2"><button type="submit" class="btn btn-primary btn-sm">نقل</button></div>
+        </form>
+    </details>
+    {% endif %}
+
+    {% if transfers %}
+    <div class="panel p-4 mb-4">
+        <h3 class="font-semibold text-sm mb-2">سجل النقل بين المشاريع</h3>
+        <table class="data-table">
+            <thead><tr><th>التاريخ</th><th>من</th><th>إلى</th><th>السبب</th><th>القيود</th><th>بواسطة</th></tr></thead>
+            <tbody>
+                {% for t in transfers %}
+                <tr>
+                    <td class="whitespace-nowrap">{{ t.transferred_at|date:"Y-m-d H:i" }}</td>
+                    <td>{{ t.from_project.code|default:"الشركة" }}</td>
+                    <td>{{ t.to_project.code|default:"الشركة" }}</td>
+                    <td>{{ t.reason }}</td>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        <a href="{% url 'accounting:entry_detail' t.old_entry.pk %}" class="text-primary-600 hover:underline">{{ t.old_entry.entry_number }}</a> →
+                        <a href="{% url 'accounting:entry_detail' t.new_entry.pk %}" class="text-primary-600 hover:underline">{{ t.new_entry.entry_number }}</a>
+                    </td>
+                    <td class="text-xs">{{ t.transferred_by.get_full_name|default:"—" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
     <!-- Tabs -->
     <div class="panel">
         <div class="tabs">

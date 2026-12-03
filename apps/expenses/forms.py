@@ -165,10 +165,7 @@ class ExpenseLineForm(forms.ModelForm):
         self.fields['date'].required = False
         self.fields['project'].queryset = selectable_projects(self)
         self.fields['project'].required = False
-        self.fields['account'].queryset = Account.objects.filter(
-            account_type__code='expense',
-            is_active=True
-        ).order_by('code')
+        self.fields['account'].queryset = expense_accounts()
         self.fields['account'].required = False
         self.fields['description'].required = False
         self.fields['amount'].required = False
@@ -218,3 +215,92 @@ class PaperReceiptForm(forms.ModelForm):
             is_active=True
         )
         enable_quick_create(self.fields['received_from'], 'employee')
+
+
+class ExpenseSplitForm(forms.Form):
+    """
+    One shared cost (rent, salaries, generator) split across projects.
+    The per-project rows (tick + percentage) are posted as
+    share_project=<pk> and pct_<pk>; see ExpenseSplitForm.shares().
+    """
+    MODE_CHOICES = [('equal', 'بالتساوي'), ('percent', 'بالنسبة المئوية')]
+
+    date = forms.DateField(label='التاريخ', widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'))
+    description = forms.CharField(label='الوصف', max_length=200,
+                                  widget=forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'مثال: إيجار المكتب - شهر 11'}))
+    total = MoneyField(label='المبلغ الكلي', min_value=Decimal('0.01'))
+    account = forms.ModelChoiceField(queryset=Account.objects.none(), label='الحساب',
+                                     widget=forms.Select(attrs={'class': 'form-select', 'data-searchable': ''}))
+    receipt_number = forms.CharField(label='رقم الوصل', max_length=50, required=False,
+                                     widget=forms.TextInput(attrs={'class': 'form-input'}))
+    paid_from = forms.ChoiceField(choices=Expense.PAID_FROM_CHOICES, initial=Expense.PAID_FROM_CASH, label='دُفع من',
+                                  widget=forms.Select(attrs={'class': 'form-select', 'data-paid-from': ''}))
+    advance = forms.ModelChoiceField(queryset=CashAdvance.objects.none(), required=False, label='السلفة',
+                                     widget=forms.Select(attrs={'class': 'form-select'}))
+    mode = forms.ChoiceField(choices=MODE_CHOICES, initial='equal', label='طريقة التوزيع',
+                             widget=forms.RadioSelect(attrs={'data-split-mode': ''}))
+
+    def __init__(self, *args, user=None, projects=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['account'].queryset = expense_accounts()
+        self.fields['account'].choices = grouped_account_choices(user)
+        self.fields['advance'].queryset = CashAdvance.objects.filter(status='posted').select_related('recipient')
+        self.projects = list(projects if projects is not None else Project.objects.filter(status='active').order_by('code'))
+        self._shares = []
+
+    def rows(self):
+        """Project rows for the template, with what was ticked / typed."""
+        data = self.data if self.is_bound else {}
+        ticked = set(data.getlist('share_project')) if hasattr(data, 'getlist') else set()
+        return [{'project': p, 'checked': str(p.pk) in ticked, 'pct': data.get(f'pct_{p.pk}', '')}
+                for p in self.projects]
+
+    def clean(self):
+        cleaned = super().clean()
+        from apps.core.money import parse_money
+        by_pk = {str(p.pk): p for p in self.projects}
+        ticked = [pk for pk in self.data.getlist('share_project') if pk in by_pk]
+        if len(ticked) < 2:
+            raise forms.ValidationError('اختر مشروعين على الأقل لتوزيع المبلغ عليهما')
+        if cleaned.get('mode') == 'percent':
+            shares = []
+            for pk in ticked:
+                try:
+                    pct = Decimal(parse_money(self.data.get(f'pct_{pk}', '')) or '0')
+                except Exception:
+                    pct = Decimal('0')
+                if pct <= 0:
+                    raise forms.ValidationError(f'أدخل نسبة للمشروع {by_pk[pk].code}')
+                shares.append((by_pk[pk], pct))
+            if sum(p for _x, p in shares) != Decimal('100'):
+                raise forms.ValidationError(f'مجموع النسب {sum(p for _x, p in shares)}% - يجب أن يكون 100%')
+        else:
+            shares = [(by_pk[pk], Decimal('1')) for pk in ticked]
+        if cleaned.get('paid_from') == Expense.PAID_FROM_ADVANCE:
+            advance = cleaned.get('advance')
+            if not advance:
+                self.add_error('advance', 'اختر السلفة')
+            elif cleaned.get('total') and cleaned['total'] > advance.remaining:
+                self.add_error('total', f'المبلغ أكبر من المتبقي في السلفة ({advance.remaining})')
+        self._shares = shares
+        return cleaned
+
+    @property
+    def shares(self):
+        return self._shares
+
+
+class ExpenseTransferForm(forms.Form):
+    """Move a posted expense to another project (reverse + re-post, with a reason)."""
+    project = forms.ModelChoiceField(queryset=Project.objects.none(), required=False, label='إلى المشروع',
+                                     empty_label='بدون مشروع (مصروف على الشركة)',
+                                     widget=forms.Select(attrs={'class': 'form-select', 'data-searchable': ''}))
+    reason = forms.CharField(label='سبب النقل', max_length=255,
+                             widget=forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'مثال: سُجّل على المشروع الخطأ'}))
+
+    def __init__(self, *args, expense=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Project.objects.exclude(status='cancelled').order_by('code')
+        if expense is not None and expense.project_id:
+            qs = qs.exclude(pk=expense.project_id)
+        self.fields['project'].queryset = qs

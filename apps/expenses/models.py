@@ -19,6 +19,16 @@ from apps.advances.models import CashAdvance
 from apps.accounting.models import Journal, JournalEntry, Account
 from apps.accounting.posting import create_journal_entry, reverse_entry, PostingError, locked_document
 
+# Fixed-asset accounts (15xx: 1530 equipment, 1560 devices...) may be charged
+# from the expense form: buying a roller or a drone is paid like an expense
+# but debits an asset, so it shows on the balance sheet, not as a project cost.
+FIXED_ASSET_PREFIX = '15'
+
+
+def expense_account_choices():
+    return (models.Q(account_type__code='expense')
+            | models.Q(account_type__code='asset', code__startswith=FIXED_ASSET_PREFIX))
+
 
 class ExpenseBatch(AuditMixin, models.Model):
     """
@@ -233,7 +243,7 @@ class Expense(AuditMixin, models.Model):
     account = models.ForeignKey(
         Account,
         on_delete=models.PROTECT,
-        limit_choices_to={'account_type__code': 'expense'},
+        limit_choices_to=expense_account_choices,
         related_name='expenses',
         verbose_name='حساب المصروف',
     )
@@ -250,6 +260,9 @@ class Expense(AuditMixin, models.Model):
     paid_from = models.CharField(
         'دُفع من', max_length=10, choices=PAID_FROM_CHOICES, default=PAID_FROM_CASH,
     )
+    # Shared cost split across projects (rent, salaries, generator): every
+    # share carries the same SPL- reference so the split can be seen whole.
+    split_ref = models.CharField('رقم التوزيع', max_length=30, blank=True, db_index=True)
 
     # Amount fields
     amount = models.DecimalField('المبلغ', max_digits=18, decimal_places=2)
@@ -324,6 +337,10 @@ class Expense(AuditMixin, models.Model):
             return 'مشروع'
         else:
             return 'شركة'
+
+    @property
+    def is_asset_purchase(self):
+        return self.account.account_type.code == 'asset' if self.account_id else False
 
     @property
     def credits_cash_account(self):
@@ -440,6 +457,62 @@ class Expense(AuditMixin, models.Model):
         return entry
 
     @locked_document
+    def transfer_to(self, project, user=None, reason='', date=None):
+        """
+        Move a POSTED expense to another project. Posted entries are never
+        edited: the entry is reversed and re-posted with the new project,
+        and an ExpenseTransfer row records who, when, why and both entries.
+        """
+        if self.status != 'posted':
+            raise PostingError('يمكن نقل المصروفات المرحّلة فقط - المسودة تُعدّل مباشرة')
+        if self.batch_id:
+            raise PostingError('هذا المصروف ضمن مستند مصاريف بقيد مشترك - لا يمكن نقله وحده')
+        if project is not None and project.pk == self.project_id:
+            raise PostingError('المصروف مسجّل على هذا المشروع أصلاً')
+        reason = (reason or '').strip()
+        if not reason:
+            raise PostingError('اكتب سبب النقل')
+        old_entry = self.journal_entry
+        if old_entry is None:
+            raise PostingError('لا يوجد قيد لهذا المصروف')
+        date = date or timezone.localdate()
+        old_project_id = self.project_id
+
+        with transaction.atomic():
+            lines = [
+                {
+                    'account': line.account,
+                    'debit': line.debit,
+                    'credit': line.credit,
+                    'partner': line.partner,
+                    'project': project if line.project_id == old_project_id and line.project_id else line.project,
+                    'description': line.description,
+                }
+                for line in old_entry.lines.select_related('account', 'partner', 'project').order_by('line_number')
+            ]
+            # The expense (debit) line always carries the expense's project
+            for line in lines:
+                if line['account'].pk == self.account_id and line['debit']:
+                    line['project'] = project
+            memo = f'نقل {self.expense_number} إلى {project.code if project else "الشركة"}: {reason}'
+            reversal = reverse_entry(old_entry, date, user, memo=f'نقل {self.expense_number} - إلغاء القيد السابق')
+            new_entry = create_journal_entry(
+                journal=old_entry.journal, date=date, lines=lines,
+                reference=self.expense_number, memo=memo[:255], user=user, auto_post=True,
+            )
+            transfer = ExpenseTransfer.objects.create(
+                expense=self, from_project_id=old_project_id, to_project=project, date=date,
+                reason=reason[:255], old_entry=old_entry, reversal_entry=reversal, new_entry=new_entry,
+                transferred_by=user,
+            )
+            self.project = project
+            self.journal_entry = new_entry
+            self.updated_by = user
+            self._change_reason = memo[:100]
+            self.save()
+        return transfer
+
+    @locked_document
     def cancel(self, user=None):
         """Cancel the expense by reversing the journal entry."""
         if self.batch_id:
@@ -454,6 +527,40 @@ class Expense(AuditMixin, models.Model):
 
             self.status = 'cancelled'
             self.save()
+
+
+class ExpenseTransfer(models.Model):
+    """
+    Audit trail of a posted expense moved to another project.
+
+    The original journal entry is reversed (never edited) and a new entry
+    with the same lines - tagged with the new project - takes its place.
+    """
+    expense = models.ForeignKey(Expense, on_delete=models.PROTECT, related_name='transfers',
+                                verbose_name='المصروف')
+    from_project = models.ForeignKey(Project, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name='+', verbose_name='من مشروع')
+    to_project = models.ForeignKey(Project, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name='+', verbose_name='إلى مشروع')
+    date = models.DateField('تاريخ النقل')
+    reason = models.CharField('السبب', max_length=255)
+    old_entry = models.ForeignKey(JournalEntry, on_delete=models.PROTECT, related_name='+',
+                                  verbose_name='القيد الأصلي')
+    reversal_entry = models.ForeignKey(JournalEntry, on_delete=models.PROTECT, related_name='+',
+                                       verbose_name='قيد الإلغاء')
+    new_entry = models.ForeignKey(JournalEntry, on_delete=models.PROTECT, related_name='+',
+                                  verbose_name='القيد الجديد')
+    transferred_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                       related_name='+', verbose_name='نقله')
+    transferred_at = models.DateTimeField('وقت النقل', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'نقل مصروف بين المشاريع'
+        verbose_name_plural = 'نقل المصروفات بين المشاريع'
+        ordering = ['-transferred_at']
+
+    def __str__(self):
+        return f'{self.expense.expense_number}: {self.from_project} -> {self.to_project}'
 
 
 class PaperReceipt(models.Model):

@@ -7,6 +7,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.core.paginator import Paginator
@@ -25,10 +26,10 @@ from apps.core.navigation import project_from_query, redirect_next, safe_next
 from apps.dashboard.review import open_rejection, resolve_rejections
 from apps.payments.services import shortfall_for, warn_negative_cash
 from .models import Expense, ExpenseBatch, PaperReceipt
-from .forms import ExpenseForm, ExpenseImportForm, PaperReceiptForm
+from .forms import ExpenseForm, ExpenseImportForm, ExpenseSplitForm, ExpenseTransferForm, PaperReceiptForm
 from .services import (
     IMPORT_COLUMNS, duplicate_ids, export_expenses, find_duplicates, import_expenses,
-    import_template, totals as expense_totals,
+    import_template, split_cost, totals as expense_totals,
 )
 
 
@@ -58,7 +59,8 @@ def _filtered_expenses(request):
         expenses = expenses.filter(
             Q(expense_number__icontains=f['query']) |
             Q(description__icontains=f['query']) |
-            Q(receipt_number__icontains=f['query'])
+            Q(receipt_number__icontains=f['query']) |
+            Q(split_ref__iexact=f['query'])
         )
     if f['status']:
         expenses = expenses.filter(status=f['status'])
@@ -269,6 +271,12 @@ def expense_detail(request, pk):
         if expense.status != 'cancelled' else [],
         'shortfall': shortfall_for(expense),
         'rejection': open_rejection(expense) if expense.status == 'draft' else None,
+        'transfers': expense.transfers.select_related('from_project', 'to_project', 'transferred_by',
+                                                      'old_entry', 'new_entry'),
+        'transfer_form': ExpenseTransferForm(expense=expense)
+        if expense.status == 'posted' and not expense.batch_id and can_post_document(request.user) else None,
+        'split_siblings': Expense.objects.filter(split_ref=expense.split_ref).exclude(pk=expense.pk)
+        .select_related('project') if expense.split_ref else [],
     })
 
 
@@ -469,3 +477,49 @@ def receipt_create(request):
         'form': form,
         'title': 'تسجيل إيصال ورقي',
     })
+
+
+@login_required
+def expense_split(request):
+    """One shared cost (rent, salaries, generator) -> a draft expense per project."""
+    if request.method == 'POST':
+        form = ExpenseSplitForm(request.POST, user=request.user)
+        if form.is_valid():
+            d = form.cleaned_data
+            try:
+                ref, created = split_cost(
+                    user=request.user, date=d['date'], account=d['account'], description=d['description'],
+                    total=d['total'], shares=form.shares, paid_from=d['paid_from'], advance=d.get('advance'),
+                    receipt_number=d.get('receipt_number', ''),
+                )
+            except (ValueError, ValidationError) as exc:
+                msg = ' '.join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
+                form.add_error(None, msg)
+            else:
+                _save_attachments(request, Expense, created[0].pk)
+                messages.success(request, f'تم توزيع المبلغ على {len(created)} مشروع ({ref}) كمسودات')
+                return redirect(reverse('expenses:list') + '?' + urlencode({'q': ref}))
+    else:
+        form = ExpenseSplitForm(initial={'date': timezone.localdate()}, user=request.user)
+    return render(request, 'expenses/expense_split.html', {'form': form})
+
+
+@login_required
+@posting_permission_required
+def expense_transfer(request, pk):
+    """Move a posted expense to another project: reversal + new entry + audit row."""
+    expense = get_object_or_404(Expense, pk=pk)
+    if request.method == 'POST':
+        form = ExpenseTransferForm(request.POST, expense=expense)
+        if form.is_valid():
+            try:
+                expense.transfer_to(form.cleaned_data['project'], user=request.user,
+                                    reason=form.cleaned_data['reason'])
+                target = form.cleaned_data['project']
+                messages.success(request, f'تم نقل {expense.expense_number} إلى '
+                                          f'{target.code if target else "الشركة"} (قيد عكسي + قيد جديد)')
+            except PostingError as e:
+                messages.error(request, str(e))
+        else:
+            messages.error(request, 'اختر المشروع واكتب سبب النقل')
+    return redirect('expenses:detail', pk=pk)

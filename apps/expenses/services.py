@@ -67,7 +67,10 @@ def duplicate_ids(expenses):
 # Accounts
 # --------------------------------------------------------------------------
 def expense_accounts():
-    return Account.objects.filter(account_type__code='expense', is_active=True).order_by('code')
+    """Accounts an expense line may debit: expense accounts + fixed assets (15xx)."""
+    from .models import expense_account_choices
+    return (Account.objects.filter(expense_account_choices(), is_active=True)
+            .select_related('account_type').order_by('code'))
 
 
 def recent_account_ids(user, limit=5):
@@ -93,13 +96,14 @@ def grouped_account_choices(user):
     accounts = list(expense_accounts())
     by_id = {a.pk: a for a in accounts}
     recent = [by_id[pk] for pk in recent_account_ids(user) if pk in by_id]
-    everything = [(a.pk, account_label(a)) for a in accounts]
+    expenses = [(a.pk, account_label(a)) for a in accounts if a.account_type.code == 'expense']
+    assets = [(a.pk, account_label(a)) for a in accounts if a.account_type.code == 'asset']
     choices = [('', '---------')]
     if recent:
         choices.append(('الأكثر استخداماً', [(a.pk, account_label(a)) for a in recent]))
-        choices.append(('كل الحسابات', everything))
-    else:
-        choices += everything
+    choices.append(('حسابات المصروفات', expenses))
+    if assets:
+        choices.append(('شراء أصل (معدات، أجهزة)', assets))
     return choices
 
 
@@ -431,3 +435,51 @@ def totals(expenses_qs):
     """Count and sum of the filtered list (cancelled excluded from the sum)."""
     agg = expenses_qs.aggregate(total=Sum('amount', filter=~Q(status='cancelled')))
     return {'count': expenses_qs.count(), 'total': agg['total'] or ZERO}
+
+
+# --------------------------------------------------------------------------
+# Shared costs split across projects (rent, salaries, generator...)
+# --------------------------------------------------------------------------
+def split_amounts(total, weights):
+    """
+    Split `total` by `weights` (percentages or equal 1s) into amounts rounded
+    to the currency's unit (whole dinars for IQD). Rounding goes to the last
+    share, so the shares always add up to the total exactly.
+    """
+    from decimal import ROUND_DOWN
+    unit = Decimal(1).scaleb(-money_decimals())
+    weight_sum = sum(weights)
+    if not weights or weight_sum <= 0:
+        raise ValueError('no shares')
+    amounts = [(total * w / weight_sum).quantize(unit, rounding=ROUND_DOWN) for w in weights[:-1]]
+    amounts.append(total - sum(amounts, ZERO))
+    return amounts
+
+
+def split_cost(*, user, date, account, description, total, shares, paid_from=Expense.PAID_FROM_CASH,
+               advance=None, partner=None, receipt_number=''):
+    """
+    One shared cost -> one DRAFT expense per project, all with the same
+    SPL- reference. `shares` is [(project, weight)]: percentages that add up
+    to 100, or equal weights for equal shares.
+    """
+    from apps.core.sequences import next_document_number
+
+    amounts = split_amounts(total, [w for _p, w in shares])
+    if any(a <= 0 for a in amounts):
+        raise ValueError('المبلغ صغير جداً لهذا التوزيع - إحدى الحصص صفر')
+    with transaction.atomic():
+        ref = next_document_number('SPL', Expense, 'split_ref')
+        created = []
+        for (project, weight), amount in zip(shares, amounts):
+            expense = Expense(
+                date=date, project=project, account=account, partner=partner,
+                description=f'{description} (حصة {project.code if project else "الشركة"} من {ref})',
+                receipt_number=receipt_number, amount=amount, amount_base=amount,
+                paid_from=paid_from, advance=advance if paid_from == Expense.PAID_FROM_ADVANCE else None,
+                split_ref=ref, created_by=user, updated_by=user,
+            )
+            expense.full_clean(exclude=['expense_number'])
+            expense.save()
+            created.append(expense)
+    return ref, created

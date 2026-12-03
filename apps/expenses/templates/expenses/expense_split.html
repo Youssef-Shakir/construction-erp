@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block title %}توزيع مصروف على عدة مشاريع{% endblock %}
+{% block page_title %}توزيع مصروف مشترك على المشاريع{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb">
+    <a href="{% url 'dashboard:home' %}">الرئيسية</a>
+    <span class="separator">/</span>
+    <a href="{% url 'expenses:list' %}">المصروفات</a>
+    <span class="separator">/</span>
+    <span class="current">توزيع</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl">
+    <p class="text-sm text-gray-600 mb-3">مصروف واحد (إيجار، رواتب، مولدة...) يُقسَّم على المشاريع بالتساوي أو بالنسب. يُنشأ مصروف مسودة لكل مشروع برقم توزيع واحد (SPL-).</p>
+    <form method="post" enctype="multipart/form-data" class="form-card expense-form" data-autosave>
+        {% csrf_token %}
+        <div class="form-section">
+            {% for err in form.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}
+            <div class="form-grid">
+                <div class="form-group sm:col-span-2">
+                    <label class="form-label" for="{{ form.description.id_for_label }}">الوصف <span class="text-red-500">*</span></label>
+                    {{ form.description }}{% if form.description.errors %}<p class="form-error">{{ form.description.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.total.id_for_label }}">المبلغ الكلي <span class="text-red-500">*</span></label>
+                    {{ form.total }}{% if form.total.errors %}<p class="form-error">{{ form.total.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.date.id_for_label }}">التاريخ <span class="text-red-500">*</span></label>
+                    {{ form.date }}{% if form.date.errors %}<p class="form-error">{{ form.date.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.account.id_for_label }}">الحساب <span class="text-red-500">*</span></label>
+                    {{ form.account }}{% if form.account.errors %}<p class="form-error">{{ form.account.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.receipt_number.id_for_label }}">رقم الوصل</label>
+                    {{ form.receipt_number }}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ form.paid_from.id_for_label }}">دُفع من</label>
+                    {{ form.paid_from }}
+                </div>
+                <div class="form-group" data-advance-group>
+                    <label class="form-label" for="{{ form.advance.id_for_label }}">السلفة</label>
+                    {{ form.advance }}{% if form.advance.errors %}<p class="form-error">{{ form.advance.errors.0 }}</p>{% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <h3 class="form-section-title">المشاريع</h3>
+            <div class="flex gap-4 mb-3 text-sm">{% for radio in form.mode %}<label class="flex items-center gap-1">{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}</div>
+            <table class="data-table">
+                <thead><tr><th class="w-8"></th><th>المشروع</th><th class="w-32" data-pct-col>النسبة %</th></tr></thead>
+                <tbody>
+                    {% for row in form.rows %}
+                    <tr>
+                        <td><input type="checkbox" name="share_project" value="{{ row.project.pk }}" class="form-checkbox" {% if row.checked %}checked{% endif %} aria-label="{{ row.project.code }}"></td>
+                        <td><span class="font-mono">{{ row.project.code }}</span> {{ row.project.name }}</td>
+                        <td data-pct-col><input type="text" inputmode="decimal" name="pct_{{ row.project.pk }}" value="{{ row.pct }}" class="form-input py-1" data-pct aria-label="نسبة {{ row.project.code }}"></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot><tr><td></td><td>المجموع</td><td data-pct-col><span data-pct-sum>0</span>%</td></tr></tfoot>
+            </table>
+        </div>
+
+        <div class="form-section">
+            <h3 class="form-section-title">الوصل (يُرفق بالحصة الأولى)</h3>
+            {% include "partials/form_attachments.html" %}
+        </div>
+
+        <div class="form-actions">
+            <a href="{% url 'expenses:list' %}" class="btn btn-secondary">إلغاء</a>
+            <button type="submit" class="btn btn-primary">توزيع وحفظ كمسودات</button>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var radios = document.querySelectorAll('[data-split-mode]');
+    function mode() { var r = document.querySelector('[data-split-mode]:checked'); return r ? r.value : 'equal'; }
+    function sync() {
+        document.querySelectorAll('[data-pct-col]').forEach(function (el) { el.hidden = mode() !== 'percent'; });
+        var sum = 0;
+        document.querySelectorAll('[data-pct]').forEach(function (i) { sum += parseFloat(i.value) || 0; });
+        var out = document.querySelector('[data-pct-sum]');
+        if (out) { out.textContent = Math.round(sum * 100) / 100; out.parentNode.classList.toggle('text-red-600', sum !== 100); }
+    }
+    radios.forEach(function (r) { r.addEventListener('change', sync); });
+    document.querySelectorAll('[data-pct]').forEach(function (i) { i.addEventListener('input', sync); });
+    sync();
+})();
+</script>
+{% endblock %}

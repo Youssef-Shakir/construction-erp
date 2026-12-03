@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}المشاريع{% endblock %}
 {% block page_title %}المشاريع{% endblock %}
@@ -15,8 +16,12 @@
             <option value="on_hold" {% if status == 'on_hold' %}selected{% endif %}>معلق</option>
             <option value="cancelled" {% if status == 'cancelled' %}selected{% endif %}>ملغي</option>
         </select>
+        <select name="sort" class="form-select w-36" aria-label="الترتيب">
+            {% for key, label in sorts %}<option value="{{ key }}" {% if sort == key %}selected{% endif %}>ترتيب: {{ label }}</option>{% endfor %}
+        </select>
         <button type="submit" class="btn btn-secondary">بحث</button>
-        {% if query or status %}
+        <span class="text-sm text-gray-500">{{ total_count }} مشروع</span>
+        {% if query or status or sort %}
         <a href="{% url 'projects:list' %}" class="text-sm text-gray-500 hover:text-gray-700">مسح</a>
         {% endif %}
     </form>
@@ -34,6 +39,7 @@
                 <th>الحالة</th>
                 <th>تاريخ البدء</th>
                 <th class="text-left">الميزانية</th>
+                <th class="text-left">المصروفات المرحّلة</th>
                 <th></th>
             </tr>
         </thead>
@@ -59,14 +65,15 @@
                     {% endif %}
                 </td>
                 <td>{{ project.start_date|date:"Y-m-d"|default:"-" }}</td>
-                <td class="money">{{ project.budget|default:"-" }}</td>
+                <td class="money">{% if project.budget %}{{ project.budget|amount }}{% else %}—{% endif %}</td>
+                <td class="money">{{ project.costs|amount }}</td>
                 <td>
                     <a href="{% url 'projects:edit' project.pk %}" class="text-sm text-gray-500 hover:text-gray-700">تعديل</a>
                 </td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7" class="text-center py-8 text-gray-500">لا يوجد مشاريع</td>
+                <td colspan="8" class="text-center py-8 text-gray-500">لا يوجد مشاريع</td>
             </tr>
             {% endfor %}
         </tbody>

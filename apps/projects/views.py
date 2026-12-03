@@ -36,19 +36,40 @@ def project_list(request):
     if status:
         projects = projects.filter(status=status)
 
-    projects = projects.order_by('-created_at')
+    sort = request.GET.get('sort', '')
+    projects = projects.order_by(*PROJECT_SORTS.get(sort, PROJECT_SORTS['']))
 
-    # Pagination
     paginator = Paginator(projects, 25)
-    page = request.GET.get('page', 1)
-    projects = paginator.get_page(page)
+    page = paginator.get_page(request.GET.get('page', 1))
+
+    # Posted costs of the projects on this page: one aggregate query.
+    from apps.accounting.models import JournalLine
+    costs = dict(
+        JournalLine.objects.filter(project__in=[p.pk for p in page], entry__is_posted=True,
+                                   account__account_type__code='expense')
+        .values('project').annotate(total=Sum('debit') - Sum('credit')).values_list('project', 'total')
+    )
+    for project in page:
+        project.costs = costs.get(project.pk) or Decimal('0')
 
     return render(request, 'projects/project_list.html', {
-        'projects': projects,
-        'page_obj': projects,
+        'projects': page,
+        'page_obj': page,
         'query': query,
         'status': status,
+        'sort': sort,
+        'sorts': [(k, label) for k, (label, *_f) in PROJECT_SORT_LABELS.items()],
+        'total_count': paginator.count,
     })
+
+
+PROJECT_SORT_LABELS = {
+    '': ('الأحدث', '-created_at'),
+    'code': ('الرمز', 'code'),
+    'name': ('الاسم', 'name'),
+    'start': ('تاريخ البدء', '-start_date', '-created_at'),
+}
+PROJECT_SORTS = {k: fields for k, (_label, *fields) in PROJECT_SORT_LABELS.items()}
 
 
 @login_required

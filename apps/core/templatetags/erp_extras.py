@@ -8,6 +8,19 @@ from django import template
 register = template.Library()
 
 
+@register.simple_tag(takes_context=True)
+def query_except(context, *drop):
+    """Current GET parameters minus `drop`, URL-encoded, with a leading '&' (or '')."""
+    request = context.get('request')
+    if request is None:
+        return ''
+    params = request.GET.copy()
+    for key in drop:
+        params.pop(key, None)
+    encoded = params.urlencode()
+    return '&' + encoded if encoded else ''
+
+
 @register.filter
 def editable_by(obj, user):
     """{% if expense|editable_by:request.user %} - draft the user may edit."""

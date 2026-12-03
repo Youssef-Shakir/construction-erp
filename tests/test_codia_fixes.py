@@ -501,3 +501,29 @@ class TestStandardSheetImport:
         assert 'expense_import' in client.session
         client.post(reverse('expenses:import'), {'step': 'cancel'})
         assert 'expense_import' not in client.session
+
+
+# ===========================================================================
+# 5. UI
+# ===========================================================================
+class TestProjectList:
+    def test_forty_projects_paged_with_filters_kept(self, client, books, owner):
+        for i in range(40):
+            Project.objects.create(code=f'B{i:03d}', name=f'بناية رقم {i}', status='active')
+        client.force_login(owner)
+        resp = client.get(reverse('projects:list'), {'q': 'بناية رقم', 'sort': 'code'})
+        page = resp.content.decode()
+        assert len(resp.context['projects']) == 25 and resp.context['total_count'] == 40
+        assert 'q=%D8%A8%D9%86%D8%A7%D9%8A%D8%A9+%D8%B1%D9%82%D9%85' in page and 'sort=code' in page
+        assert [p.code for p in resp.context['projects']][:2] == ['B000', 'B001']
+        resp2 = client.get(reverse('projects:list'), {'q': 'بناية رقم', 'sort': 'code', 'page': 2})
+        assert len(resp2.context['projects']) == 15
+
+    def test_costs_column(self, client, books, owner):
+        exp = Expense.objects.create(date=date(2026, 11, 20), project=books['project'], account=books['materials'],
+                                     description='x', amount=D('123456'), amount_base=D('123456'))
+        exp.post(owner)
+        client.force_login(owner)
+        resp = client.get(reverse('projects:list'), {'q': books['project'].code})
+        project = [p for p in resp.context['projects'] if p.pk == books['project'].pk][0]
+        assert project.costs >= D('123456')

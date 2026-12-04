@@ -24,4 +24,7 @@ if not U.objects.filter(email=email).exists():
 "
 fi
 
+# Report storage problems at start-up (does not stop the app).
+python manage.py check_uploads --storage-only || echo "entrypoint: WARNING - attachment uploads will fail, see above"
+
 exec "$@"

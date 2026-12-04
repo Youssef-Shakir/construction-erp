@@ -52,7 +52,10 @@ COPY --from=css /build/static/css/output.css static/css/output.css
 RUN SECRET_KEY=collectstatic-build-only DEBUG=False USE_S3=False \
         python manage.py collectstatic --noinput -v0 \
  && chmod +x docker/entrypoint.sh \
- && chown -R app:app /app/staticfiles
+ && chown -R app:app /app/staticfiles \
+ && mkdir -p /app/media && chown app:app /app/media
+# /app/media is a volume in docker-compose.prod.yml (the root filesystem is
+# read-only). Docker copies this folder's owner (app) into a new named volume.
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

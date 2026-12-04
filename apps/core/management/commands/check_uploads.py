@@ -4,8 +4,9 @@ Diagnose attachment uploads on a running server.
     docker compose exec erp python manage.py check_uploads
     docker compose exec erp python manage.py check_uploads --test-upload
 
-Checks, in order, everything an upload touches and prints the first error
-with its traceback:
+Prints the storage setup (backend, MEDIA_ROOT or bucket, process user,
+folder owner/permissions, free space), then checks everything an upload
+touches and prints each error with its traceback:
   1. unapplied migrations
   2. temp directory writable (uploads + PDF compression use it)
   3. ghostscript (PDF compression; optional)
@@ -15,7 +16,9 @@ with its traceback:
 button posts to) for a small PDF and an XLSX on a project and an expense,
 checks both appear in the attachments list, and deletes them again.
 """
+import os
 import shutil
+import stat
 import tempfile
 import traceback
 import uuid
@@ -33,6 +36,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--test-upload', action='store_true',
                             help='Upload a test PDF and XLSX to a project and an expense, then delete them.')
+        parser.add_argument('--storage-only', action='store_true',
+                            help='Only print the storage setup and test a write (used at container start).')
         parser.add_argument('--project', type=int, default=1, help='Project id for --test-upload (default 1).')
         parser.add_argument('--expense', type=int, default=1, help='Expense id for --test-upload (default 1).')
 
@@ -49,6 +54,12 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ checks
     def handle(self, *args, **opts):
         self.failed = False
+        self.report_setup()
+        if opts['storage_only']:
+            self.check_storage()
+            if self.failed:
+                raise CommandError('Storage write failed - attachment uploads will not work.')
+            return
         self.check_migrations()
         self.check_tempdir()
         self.check_ghostscript()
@@ -58,6 +69,44 @@ class Command(BaseCommand):
         if self.failed:
             raise CommandError('Upload check failed - see FAIL lines above.')
         self.stdout.write(self.style.SUCCESS('All upload checks passed.'))
+
+    def report_setup(self):
+        """What the user would otherwise collect with shell, ls -ld, ps and df."""
+        backend = settings.STORAGES['default']['BACKEND']
+        uid = os.getuid() if hasattr(os, 'getuid') else '?'
+        try:
+            import pwd
+            user = pwd.getpwuid(uid).pw_name
+        except Exception:
+            user = '?'
+        self.stdout.write(f'INFO  storage backend: {backend}')
+        self.stdout.write(f'INFO  process user: {user} (uid {uid})')
+        if 's3' in backend.lower():
+            opts = settings.STORAGES['default'].get('OPTIONS', {})
+            self.stdout.write(
+                f"INFO  bucket={opts.get('bucket_name')} endpoint={opts.get('endpoint_url')} "
+                f"prefix={opts.get('location') or '-'} key={'set' if opts.get('access_key') else 'MISSING'} "
+                f"checksums={os.environ.get('AWS_REQUEST_CHECKSUM_CALCULATION', 'boto3 default')}")
+            return
+        root = str(settings.MEDIA_ROOT)
+        self.stdout.write(f'INFO  MEDIA_ROOT: {root}')
+        for path in (os.path.dirname(root.rstrip('/')), root):
+            try:
+                st = os.stat(path)
+                try:
+                    import pwd
+                    owner = pwd.getpwuid(st.st_uid).pw_name
+                except Exception:
+                    owner = st.st_uid
+                self.stdout.write(f'INFO  {stat.filemode(st.st_mode)} owner={owner} {path}  '
+                                  f'(writable by this user: {os.access(path, os.W_OK)})')
+            except FileNotFoundError:
+                self.stdout.write(f'INFO  {path} does not exist')
+        try:
+            du = shutil.disk_usage(root if os.path.exists(root) else os.path.dirname(root.rstrip('/')))
+            self.stdout.write(f'INFO  free space: {du.free // 2**20} MB of {du.total // 2**20} MB')
+        except OSError:
+            pass
 
     def check_migrations(self):
         from django.db import connection

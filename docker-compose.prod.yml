@@ -54,6 +54,10 @@ services:
     tmpfs:
       - /tmp
       - /home/app:uid=1001,gid=1001,mode=0700
+    volumes:
+      # Uploads when USE_S3 is off (FileSystemStorage, MEDIA_ROOT=/app/media).
+      # Without it every upload fails: the container's root filesystem is read-only.
+      - media:/app/media
     deploy:
       resources:
         limits:
@@ -65,3 +69,4 @@ networks:
 
 volumes:
   pgdata:
+  media:

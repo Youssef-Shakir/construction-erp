@@ -2,6 +2,7 @@
 Django settings for Construction ERP project.
 """
 import importlib.util
+import os
 from pathlib import Path
 
 from decouple import Csv, config
@@ -166,6 +167,11 @@ def _s3(name, alias, default=None):
 
 USE_S3 = config('USE_S3', default=False, cast=bool) or config('STORAGE_BACKEND', default='') == 's3'
 if USE_S3:
+    # boto3 >= 1.36 adds CRC checksums / aws-chunked bodies to every PutObject;
+    # older MinIO releases reject those, so every upload fails. Only send
+    # checksums when the operation requires them (works with AWS S3 too).
+    os.environ.setdefault('AWS_REQUEST_CHECKSUM_CALCULATION', 'when_required')
+    os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
     STORAGES['default'] = {
         'BACKEND': 'storages.backends.s3.S3Storage',
         'OPTIONS': {

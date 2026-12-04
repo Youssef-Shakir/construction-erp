@@ -12,7 +12,7 @@ from django.conf import settings as django_settings
 from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
@@ -560,3 +560,19 @@ class TestUploadDiagnostics:
         assert text.count('is in the attachments list') == 4
         from apps.core.models import Attachment
         assert not Attachment.objects.exists()          # cleaned up
+
+    def test_storage_only_reports_unwritable_media_root(self, tmp_path, settings):
+        ro = tmp_path / 'ro'
+        ro.mkdir()
+        ro.chmod(0o555)
+        settings.MEDIA_ROOT = str(ro / 'media')
+        from django.core.files.storage import default_storage
+
+        out = StringIO()
+        try:
+            with pytest.raises(CommandError):
+                call_command('check_uploads', '--storage-only', stdout=out)
+        finally:
+            ro.chmod(0o755)
+        text = out.getvalue()
+        assert 'MEDIA_ROOT' in text and 'writable by this user: False' in text and 'WRITE failed' in text

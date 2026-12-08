@@ -141,7 +141,10 @@ class Command(BaseCommand):
     def check_storage(self):
         backend = settings.STORAGES['default']['BACKEND']
         where = getattr(default_storage, 'bucket_name', None) or getattr(default_storage, 'location', '')
-        name = f'_healthcheck/{uuid.uuid4().hex}.txt'
+        # A brand-new nested folder, like a real attachment of a new document
+        # (<app>/<model>/<id>/<uuid>.ext): MinIO behind Cloudflare answers 403 on
+        # HEAD there, which a one-level path does not reveal.
+        name = f'_healthcheck/{uuid.uuid4().hex}/{uuid.uuid4().hex}.txt'
         payload = b'codia upload check'
         try:
             saved = default_storage.save(name, ContentFile(payload))

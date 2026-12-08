@@ -173,7 +173,7 @@ if USE_S3:
     os.environ.setdefault('AWS_REQUEST_CHECKSUM_CALCULATION', 'when_required')
     os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
     STORAGES['default'] = {
-        'BACKEND': 'storages.backends.s3.S3Storage',
+        'BACKEND': 'apps.core.storage.MinioS3Storage',
         'OPTIONS': {
             'bucket_name': _s3('AWS_STORAGE_BUCKET_NAME', 'S3_BUCKET'),
             # http://minio:9000 (bundled) or https://apimedia.donialink.com (existing MinIO)

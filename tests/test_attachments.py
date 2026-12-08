@@ -344,3 +344,30 @@ class TestCompressor:
         out = StringIO()
         call_command('compress_attachments', dry_run=True, min_kb=0, stdout=out)
         assert 'files' in out.getvalue()
+
+
+class TestMinioStorage:
+    """MinIO behind Cloudflare answers 403 (not 404) on HEAD of a missing nested key."""
+
+    def _storage(self, error_code):
+        from unittest import mock
+        from botocore.exceptions import ClientError
+        from apps.core.storage import MinioS3Storage
+
+        storage = MinioS3Storage(bucket_name='b', access_key='k', secret_key='s')
+        err = ClientError({'Error': {'Code': error_code}}, 'HeadObject')
+        patcher = mock.patch('storages.backends.s3.S3Storage.exists', side_effect=err)
+        return storage, patcher
+
+    def test_403_means_missing(self):
+        storage, patcher = self._storage('403')
+        with patcher:
+            assert storage.exists('expenses/expense/1/x.xlsx') is False
+            assert storage.get_available_name('expenses/expense/1/x.xlsx') == 'expenses/expense/1/x.xlsx'
+
+    def test_other_errors_still_raise(self):
+        import pytest
+        from botocore.exceptions import ClientError
+        storage, patcher = self._storage('500')
+        with patcher, pytest.raises(ClientError):
+            storage.exists('a/b/c.pdf')

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}القيود اليومية{% endblock %}
 {% block page_title %}القيود اليومية{% endblock %}
@@ -50,8 +51,8 @@
                 <td>{{ entry.date|date:"Y-m-d" }}</td>
                 <td>{{ entry.journal.name }}</td>
                 <td class="truncate max-w-xs">{{ entry.memo|default:entry.reference|default:"-" }}</td>
-                <td class="money">{{ entry.total_debit }}</td>
-                <td class="money">{{ entry.total_credit }}</td>
+                <td class="money">{{ entry.total_debit|amount }}</td>
+                <td class="money">{{ entry.total_credit|amount }}</td>
                 <td>
                     {% if entry.is_reversed %}
                     <span class="badge badge-cancelled">ملغي</span>

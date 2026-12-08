@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}المستحقات{% endblock %}
 {% block page_title %}المستحقات (الذمم المدينة){% endblock %}
@@ -9,11 +10,11 @@
     <div class="grid grid-cols-2 gap-4 mb-6">
         <div class="panel p-4 text-center">
             <div class="text-sm text-gray-500 mb-1">إجمالي المستحقات</div>
-            <div class="text-2xl font-bold text-blue-600 money">{{ total_outstanding }}</div>
+            <div class="text-2xl font-bold text-blue-600 money">{{ total_outstanding|amount }}</div>
         </div>
         <div class="panel p-4 text-center">
             <div class="text-sm text-gray-500 mb-1">المتأخرة</div>
-            <div class="text-2xl font-bold text-red-600 money">{{ total_overdue }}</div>
+            <div class="text-2xl font-bold text-red-600 money">{{ total_overdue|amount }}</div>
         </div>
     </div>
 
@@ -54,8 +55,8 @@
                             {{ item.invoice.project.code }}
                         </a>
                     </td>
-                    <td class="money">{{ item.invoice.amount }}</td>
-                    <td class="money font-semibold">{{ item.remaining }}</td>
+                    <td class="money">{{ item.invoice.amount|amount }}</td>
+                    <td class="money font-semibold">{{ item.remaining|amount }}</td>
                     <td>
                         {% if item.is_overdue %}
                         <span class="badge badge-overdue">متأخر</span>

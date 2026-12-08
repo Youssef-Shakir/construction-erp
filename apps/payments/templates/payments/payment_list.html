@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}المدفوعات{% endblock %}
 {% block page_title %}المدفوعات{% endblock %}
@@ -65,9 +66,9 @@
                     </td>
                     <td>{{ payment.partner.name }}</td>
                     <td>{{ payment.account.name }}</td>
-                    <td class="money">{{ payment.amount }}</td>
+                    <td class="money">{{ payment.amount|amount }}</td>
                     <td class="money {% if payment.unallocated_amount > 0 %}text-orange-600{% endif %}">
-                        {{ payment.unallocated_amount }}
+                        {{ payment.unallocated_amount|amount }}
                     </td>
                     <td>
                         {% if payment.status == 'draft' %}

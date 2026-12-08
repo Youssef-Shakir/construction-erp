@@ -67,7 +67,7 @@
             </div>
             <div>
                 <dt class="text-xs text-gray-500">المبلغ</dt>
-                <dd class="font-semibold money">{{ advance.amount }}</dd>
+                <dd class="font-semibold money">{{ advance.amount|amount }}</dd>
             </div>
         </dl>
         {% if advance.purpose %}
@@ -84,20 +84,20 @@
         <div class="grid grid-cols-4 gap-4 text-center">
             <div class="p-4 bg-gray-50">
                 <div class="text-xs text-gray-500 mb-1">المبلغ الأصلي</div>
-                <div class="text-lg font-semibold money">{{ advance.amount }}</div>
+                <div class="text-lg font-semibold money">{{ advance.amount|amount }}</div>
             </div>
             <div class="p-4 bg-gray-50">
                 <div class="text-xs text-gray-500 mb-1">المصروفات</div>
-                <div class="text-lg font-semibold text-red-600 money">{{ advance.total_expenses }}</div>
+                <div class="text-lg font-semibold text-red-600 money">{{ advance.total_expenses|amount }}</div>
             </div>
             <div class="p-4 bg-gray-50">
                 <div class="text-xs text-gray-500 mb-1">المردود</div>
-                <div class="text-lg font-semibold text-green-600 money">{{ advance.total_returned }}</div>
+                <div class="text-lg font-semibold text-green-600 money">{{ advance.total_returned|amount }}</div>
             </div>
             <div class="p-4 {% if advance.remaining > 0 %}bg-orange-50{% else %}bg-green-50{% endif %}">
                 <div class="text-xs text-gray-500 mb-1">المتبقي</div>
                 <div class="text-lg font-semibold {% if advance.remaining > 0 %}text-orange-600{% else %}text-green-600{% endif %} money">
-                    {{ advance.remaining }}
+                    {{ advance.remaining|amount }}
                 </div>
             </div>
         </div>
@@ -148,7 +148,7 @@
                         </td>
                         <td>{{ expense.account.name }}</td>
                         <td class="font-mono text-xs">{{ expense.receipt_number|default:"—" }}</td>
-                        <td class="money">{{ expense.amount }}</td>
+                        <td class="money">{{ expense.amount|amount }}</td>
                         <td>
                             {% if expense.status == 'posted' %}
                             <span class="badge badge-posted">مرحّل</span>
@@ -203,7 +203,7 @@
                         </td>
                         <td>{{ batch.date|date:"Y-m-d" }}</td>
                         <td>{{ batch.line_count }}</td>
-                        <td class="money">{{ batch.total_amount }}</td>
+                        <td class="money">{{ batch.total_amount|amount }}</td>
                         <td>
                             {% if batch.status == 'posted' %}
                             <span class="badge badge-posted">مرحّل</span>
@@ -240,7 +240,7 @@
                     <tr>
                         <td class="font-mono">{{ ret.return_number }}</td>
                         <td>{{ ret.date|date:"Y-m-d" }}</td>
-                        <td class="money">{{ ret.amount }}</td>
+                        <td class="money">{{ ret.amount|amount }}</td>
                         <td>
                             {% if ret.status == 'posted' %}
                             <span class="badge badge-posted">مرحّل</span>
@@ -292,8 +292,8 @@
                     {% for line in advance.journal_entry.lines.all %}
                     <tr>
                         <td>{{ line.account.code }} - {{ line.account.name }}</td>
-                        <td class="money">{% if line.debit > 0 %}{{ line.debit }}{% endif %}</td>
-                        <td class="money">{% if line.credit > 0 %}{{ line.credit }}{% endif %}</td>
+                        <td class="money">{% if line.debit > 0 %}{{ line.debit|amount }}{% endif %}</td>
+                        <td class="money">{% if line.credit > 0 %}{{ line.credit|amount }}{% endif %}</td>
                     </tr>
                     {% endfor %}
                 </tbody>

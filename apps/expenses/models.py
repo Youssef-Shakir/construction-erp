@@ -18,6 +18,7 @@ from apps.projects.models import Project
 from apps.advances.models import CashAdvance
 from apps.accounting.models import Journal, JournalEntry, Account
 from apps.accounting.posting import create_journal_entry, reverse_entry, PostingError, locked_document
+from apps.core.money import format_money
 
 # Fixed-asset accounts (15xx: 1530 equipment, 1560 devices...) may be charged
 # from the expense form: buying a roller or a drone is paid like an expense
@@ -113,7 +114,7 @@ class ExpenseBatch(AuditMixin, models.Model):
         self.advance.lock()
         if total > self.advance.remaining:
             raise PostingError(
-                f'إجمالي المستند ({total}) أكبر من المتبقي في السلفة ({self.advance.remaining})'
+                f'إجمالي المستند ({format_money(total)}) أكبر من المتبقي في السلفة ({format_money(self.advance.remaining)})'
             )
 
         try:
@@ -326,7 +327,7 @@ class Expense(AuditMixin, models.Model):
                 if existing.status == 'posted':
                     remaining += existing.amount
             if self.amount > remaining:
-                raise ValidationError(f'المبلغ ({self.amount}) أكبر من المتبقي في السلفة ({remaining})')
+                raise ValidationError(f'المبلغ ({format_money(self.amount)}) أكبر من المتبقي في السلفة ({format_money(remaining)})')
 
     @property
     def expense_type(self):
@@ -401,7 +402,7 @@ class Expense(AuditMixin, models.Model):
             self.advance.lock()
             if self.amount > self.advance.remaining:
                 raise PostingError(
-                    f'المبلغ ({self.amount}) أكبر من المتبقي في السلفة ({self.advance.remaining})'
+                    f'المبلغ ({format_money(self.amount)}) أكبر من المتبقي في السلفة ({format_money(self.advance.remaining)})'
                 )
 
         # Credit side: Advances to PMs (partner = employee), Bank or Cash

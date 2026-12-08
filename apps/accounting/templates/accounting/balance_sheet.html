@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}الميزانية العمومية{% endblock %}
 {% block page_title %}الميزانية العمومية{% endblock %}
@@ -30,7 +31,7 @@
                         {% for item in asset_data %}
                         <tr>
                             <td class="py-1">{{ item.account.code }} - {{ item.account.name }}</td>
-                            <td class="py-1 text-left money w-28">{{ item.balance }}</td>
+                            <td class="py-1 text-left money w-28">{{ item.balance|amount }}</td>
                         </tr>
                         {% empty %}
                         <tr>
@@ -41,7 +42,7 @@
                     <tfoot>
                         <tr class="font-bold border-t">
                             <td class="py-2">إجمالي الأصول</td>
-                            <td class="py-2 text-left money">{{ total_assets }}</td>
+                            <td class="py-2 text-left money">{{ total_assets|amount }}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -61,7 +62,7 @@
                         {% for item in liability_data %}
                         <tr>
                             <td class="py-1">{{ item.account.code }} - {{ item.account.name }}</td>
-                            <td class="py-1 text-left money w-28">{{ item.balance }}</td>
+                            <td class="py-1 text-left money w-28">{{ item.balance|amount }}</td>
                         </tr>
                         {% empty %}
                         <tr>
@@ -72,7 +73,7 @@
                     <tfoot>
                         <tr class="font-semibold border-t">
                             <td class="py-2">إجمالي الخصوم</td>
-                            <td class="py-2 text-left money">{{ total_liabilities }}</td>
+                            <td class="py-2 text-left money">{{ total_liabilities|amount }}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -84,24 +85,24 @@
                         {% for item in equity_data %}
                         <tr>
                             <td class="py-1">{{ item.account.code }} - {{ item.account.name }}</td>
-                            <td class="py-1 text-left money w-28">{{ item.balance }}</td>
+                            <td class="py-1 text-left money w-28">{{ item.balance|amount }}</td>
                         </tr>
                         {% endfor %}
                         <tr>
                             <td class="py-1">الأرباح المحتجزة</td>
                             <td class="py-1 text-left money {% if retained_earnings >= 0 %}text-green-600{% else %}text-red-600{% endif %}">
-                                {{ retained_earnings }}
+                                {{ retained_earnings|amount }}
                             </td>
                         </tr>
                     </tbody>
                     <tfoot>
                         <tr class="font-semibold border-t">
                             <td class="py-2">إجمالي حقوق الملكية</td>
-                            <td class="py-2 text-left money">{{ total_equity_with_retained }}</td>
+                            <td class="py-2 text-left money">{{ total_equity_with_retained|amount }}</td>
                         </tr>
                         <tr class="font-bold border-t-2">
                             <td class="py-2">إجمالي الخصوم وحقوق الملكية</td>
-                            <td class="py-2 text-left money">{{ total_liabilities_and_equity }}</td>
+                            <td class="py-2 text-left money">{{ total_liabilities_and_equity|amount }}</td>
                         </tr>
                     </tfoot>
                 </table>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}دفتر الأستاذ{% endblock %}
 {% block page_title %}دفتر الأستاذ{% endblock %}
@@ -61,12 +62,12 @@
                     <td>{{ line.description|default:line.entry.memo|truncatechars:40 }}</td>
                     <td>{{ line.partner.name|default:"-" }}</td>
                     <td>{% if line.project %}{{ line.project.code }}{% else %}-{% endif %}</td>
-                    <td class="money">{% if line.debit > 0 %}{{ line.debit }}{% endif %}</td>
-                    <td class="money">{% if line.credit > 0 %}{{ line.credit }}{% endif %}</td>
+                    <td class="money">{% if line.debit > 0 %}{{ line.debit|amount }}{% endif %}</td>
+                    <td class="money">{% if line.credit > 0 %}{{ line.credit|amount }}{% endif %}</td>
                     <td class="money font-semibold">
                         {% with running_balance=running_balance|add:line.debit %}
                         {% with running_balance=running_balance|add:line.credit|default:0 %}
-                        {{ running_balance }}
+                        {{ running_balance|amount }}
                         {% endwith %}
                         {% endwith %}
                     </td>

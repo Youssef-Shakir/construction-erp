@@ -61,7 +61,7 @@
             </div>
             <div>
                 <dt class="text-xs text-gray-500">المبلغ</dt>
-                <dd class="font-semibold money">{{ payment.amount }}</dd>
+                <dd class="font-semibold money">{{ payment.amount|amount }}</dd>
             </div>
         </dl>
         {% if payment.reference or payment.memo %}
@@ -88,16 +88,16 @@
         <div class="grid grid-cols-3 gap-4 text-center">
             <div class="p-4 bg-gray-50">
                 <div class="text-xs text-gray-500 mb-1">إجمالي الدفعة</div>
-                <div class="text-lg font-semibold money">{{ payment.amount }}</div>
+                <div class="text-lg font-semibold money">{{ payment.amount|amount }}</div>
             </div>
             <div class="p-4 bg-gray-50">
                 <div class="text-xs text-gray-500 mb-1">المخصص</div>
-                <div class="text-lg font-semibold text-green-600 money">{{ payment.allocated_amount }}</div>
+                <div class="text-lg font-semibold text-green-600 money">{{ payment.allocated_amount|amount }}</div>
             </div>
             <div class="p-4 {% if payment.unallocated_amount > 0 %}bg-orange-50{% else %}bg-green-50{% endif %}">
                 <div class="text-xs text-gray-500 mb-1">غير مخصص</div>
                 <div class="text-lg font-semibold {% if payment.unallocated_amount > 0 %}text-orange-600{% else %}text-green-600{% endif %} money">
-                    {{ payment.unallocated_amount }}
+                    {{ payment.unallocated_amount|amount }}
                 </div>
             </div>
         </div>
@@ -133,7 +133,7 @@
                         <td class="font-mono">
                             {% if alloc.document %}{{ alloc.document.invoice_number|default:alloc.document.bill_number }}{% endif %}
                         </td>
-                        <td class="money">{{ alloc.amount }}</td>
+                        <td class="money">{{ alloc.amount|amount }}</td>
                         <td>
                             {% if can_post %}
                             <form method="post" action="{% url 'payments:deallocate' payment.pk alloc.pk %}" class="inline"
@@ -165,11 +165,11 @@
                                 {% if item.type == 'invoice' %}{{ item.doc.invoice_number }}{% else %}{{ item.doc.bill_number }}{% endif %}
                             </span>
                             <span class="text-gray-500 text-xs mr-2">
-                                (المتبقي: <span class="money">{{ item.remaining }}</span>)
+                                (المتبقي: <span class="money">{{ item.remaining|amount }}</span>)
                             </span>
                         </div>
                         <input type="number" name="amount" step="0.01" min="0.01"
-                               max="{{ item.remaining }}" value="{{ item.remaining }}"
+                               max="{{ item.remaining }}" value="{{ item.remaining|money_input }}"
                                class="form-input w-32 text-sm">
                     </div>
                     {% endfor %}
@@ -200,8 +200,8 @@
                     {% for line in payment.journal_entry.lines.all %}
                     <tr>
                         <td>{{ line.account.code }} - {{ line.account.name }}</td>
-                        <td class="money">{% if line.debit > 0 %}{{ line.debit }}{% endif %}</td>
-                        <td class="money">{% if line.credit > 0 %}{{ line.credit }}{% endif %}</td>
+                        <td class="money">{% if line.debit > 0 %}{{ line.debit|amount }}{% endif %}</td>
+                        <td class="money">{% if line.credit > 0 %}{{ line.credit|amount }}{% endif %}</td>
                     </tr>
                     {% endfor %}
                 </tbody>

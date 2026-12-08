@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}الإيصالات الورقية{% endblock %}
 {% block page_title %}الإيصالات الورقية{% endblock %}
@@ -42,7 +43,7 @@
                     <td class="font-mono">{{ receipt.receipt_number }}</td>
                     <td>{{ receipt.date|date:"Y-m-d" }}</td>
                     <td>{{ receipt.vendor_name }}</td>
-                    <td class="money">{{ receipt.amount }}</td>
+                    <td class="money">{{ receipt.amount|amount }}</td>
                     <td>{{ receipt.received_from.name|default:"-" }}</td>
                     <td>
                         {% if receipt.matched %}

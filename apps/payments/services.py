@@ -11,6 +11,7 @@ from django.db import transaction
 
 from apps.accounting.posting import PostingError
 from .models import Payment, PaymentAllocation
+from apps.core.money import format_money
 
 
 def allocate_payment(payment: Payment, document, amount: Decimal) -> PaymentAllocation:
@@ -57,7 +58,7 @@ def allocate_payment(payment: Payment, document, amount: Decimal) -> PaymentAllo
             raise PostingError(f'المبلغ يتجاوز غير المخصص من الدفعة ({payment.unallocated_amount})')
 
         if amount > document.amount_remaining:
-            raise PostingError(f'المبلغ يتجاوز المتبقي في المستند ({document.amount_remaining})')
+            raise PostingError(f'المبلغ يتجاوز المتبقي في المستند ({format_money(document.amount_remaining)})')
 
         return PaymentAllocation.objects.create(
             payment=payment,

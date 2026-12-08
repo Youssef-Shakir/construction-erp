@@ -18,6 +18,7 @@ from apps.core.sequences import next_document_number
 from apps.projects.models import Project
 from apps.accounting.models import Journal, JournalEntry, Account
 from apps.accounting.posting import create_journal_entry, reverse_entry, PostingError, locked_document
+from apps.core.money import format_money
 
 
 class CashAdvance(AuditMixin, models.Model):
@@ -289,7 +290,7 @@ class AdvanceReturn(AuditMixin, models.Model):
 
         # Can't return more than remaining
         if self.advance and self.amount > self.advance.remaining:
-            raise ValidationError(f'المبلغ المردود ({self.amount}) أكبر من المتبقي ({self.advance.remaining})')
+            raise ValidationError(f'المبلغ المردود ({format_money(self.amount)}) أكبر من المتبقي ({format_money(self.advance.remaining)})')
 
     @locked_document
     def post(self, user=None):
@@ -308,7 +309,7 @@ class AdvanceReturn(AuditMixin, models.Model):
         self.advance.lock()
         if self.amount > self.advance.remaining:
             raise PostingError(
-                f'المبلغ المردود ({self.amount}) أكبر من المتبقي في السلفة ({self.advance.remaining})'
+                f'المبلغ المردود ({format_money(self.amount)}) أكبر من المتبقي في السلفة ({format_money(self.advance.remaining)})'
             )
 
         try:

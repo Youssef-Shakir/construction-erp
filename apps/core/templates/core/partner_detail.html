@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ partner.name }}{% endblock %}
 {% block page_title %}{{ partner.name }}{% endblock %}
@@ -112,7 +113,7 @@
                             </td>
                             <td>{{ inv.date|date:"Y-m-d" }}</td>
                             <td>{{ inv.project.name }}</td>
-                            <td class="money">{{ inv.amount }}</td>
+                            <td class="money">{{ inv.amount|amount }}</td>
                             <td>
                                 <span class="badge badge-{{ inv.status }}">{{ inv.get_status_display }}</span>
                             </td>
@@ -152,7 +153,7 @@
                             </td>
                             <td>{{ bill.date|date:"Y-m-d" }}</td>
                             <td>{{ bill.project.name|default:"-" }}</td>
-                            <td class="money">{{ bill.amount }}</td>
+                            <td class="money">{{ bill.amount|amount }}</td>
                             <td>
                                 <span class="badge badge-{{ bill.status }}">{{ bill.get_status_display }}</span>
                             </td>
@@ -191,7 +192,7 @@
                         </td>
                         <td>{{ payment.date|date:"Y-m-d" }}</td>
                         <td>{{ payment.get_direction_display }}</td>
-                        <td class="money">{{ payment.amount }}</td>
+                        <td class="money">{{ payment.amount|amount }}</td>
                         <td>
                             <span class="badge badge-{{ payment.status }}">{{ payment.get_status_display }}</span>
                         </td>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}السلف النقدية{% endblock %}
 {% block page_title %}السلف النقدية{% endblock %}
@@ -46,8 +47,8 @@
                 <td>{{ advance.date|date:"Y-m-d" }}</td>
                 <td>{{ advance.project.name }}</td>
                 <td>{{ advance.recipient.name }}</td>
-                <td class="money">{{ advance.amount }}</td>
-                <td class="money {% if advance.remaining > 0 %}text-orange-600{% endif %}">{{ advance.remaining }}</td>
+                <td class="money">{{ advance.amount|amount }}</td>
+                <td class="money {% if advance.remaining > 0 %}text-orange-600{% endif %}">{{ advance.remaining|amount }}</td>
                 <td>
                     {% if advance.status == 'draft' %}
                     <span class="badge badge-draft">مسودة</span>

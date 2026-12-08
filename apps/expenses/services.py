@@ -15,6 +15,7 @@ from apps.accounting.models import Account
 from apps.core.money import money_decimals, parse_money
 
 from .models import Expense
+from apps.core.money import format_money
 
 ZERO = Decimal('0.00')
 
@@ -564,8 +565,8 @@ def create_imported(result, *, project, user, accounts_by_id, paid_from=Expense.
             result.errors.append('اختر السلفة التي دُفعت منها المصاريف')
         elif result.total > advance.remaining:
             result.errors.append(
-                f'إجمالي الصفوف المختارة ({result.total}) أكبر من المتبقي في السلفة '
-                f'{advance.advance_number} ({advance.remaining})')
+                f'إجمالي الصفوف المختارة ({format_money(result.total)}) أكبر من المتبقي في السلفة '
+                f'{advance.advance_number} ({format_money(advance.remaining)})')
     if not result.included:
         result.errors.append('لم يتم اختيار أي صف')
     if not result.ok:

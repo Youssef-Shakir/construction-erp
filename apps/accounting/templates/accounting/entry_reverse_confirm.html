@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}إلغاء قيد{% endblock %}
 {% block page_title %}إلغاء قيد: {{ entry.entry_number }}{% endblock %}
@@ -51,8 +52,8 @@
                 {% for line in entry.lines.all %}
                 <tr>
                     <td>{{ line.account.code }} - {{ line.account.name }}</td>
-                    <td class="money">{% if line.debit > 0 %}{{ line.debit }}{% endif %}</td>
-                    <td class="money">{% if line.credit > 0 %}{{ line.credit }}{% endif %}</td>
+                    <td class="money">{% if line.debit > 0 %}{{ line.debit|amount }}{% endif %}</td>
+                    <td class="money">{% if line.credit > 0 %}{{ line.credit|amount }}{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>

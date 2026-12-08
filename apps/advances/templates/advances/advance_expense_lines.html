@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}إضافة مصاريف - {{ advance.advance_number }}{% endblock %}
 {% block page_title %}إضافة مصاريف على شكل فقرات{% endblock %}
@@ -26,11 +27,11 @@
             </div>
             <div>
                 <div class="text-xs text-gray-500">مبلغ السلفة</div>
-                <div class="font-medium money">{{ advance.amount }}</div>
+                <div class="font-medium money">{{ advance.amount|amount }}</div>
             </div>
             <div>
                 <div class="text-xs text-gray-500">المتبقي</div>
-                <div class="font-medium money text-orange-600">{{ advance.remaining }}</div>
+                <div class="font-medium money text-orange-600">{{ advance.remaining|amount }}</div>
             </div>
         </div>
     </div>

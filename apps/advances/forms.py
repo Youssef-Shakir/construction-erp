@@ -4,7 +4,7 @@ Forms for advances app.
 from django import forms
 from .models import CashAdvance, AdvanceReturn
 from apps.core.models import Partner
-from apps.core.forms import MoneyInput, enable_quick_create
+from apps.core.forms import enable_quick_create, MoneyField, MoneyInput
 from apps.projects.models import Project
 from apps.projects.forms import selectable_projects
 
@@ -15,6 +15,7 @@ class CashAdvanceForm(forms.ModelForm):
     class Meta:
         model = CashAdvance
         fields = ['project', 'recipient', 'date', 'amount', 'purpose']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'project': forms.Select(attrs={'class': 'form-select'}),
             'recipient': forms.Select(attrs={'class': 'form-select'}),
@@ -39,6 +40,7 @@ class AdvanceReturnForm(forms.ModelForm):
     class Meta:
         model = AdvanceReturn
         fields = ['advance', 'date', 'amount', 'notes']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'advance': forms.Select(attrs={'class': 'form-select'}),
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),

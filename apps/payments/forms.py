@@ -6,7 +6,7 @@ from decimal import Decimal
 from django import forms
 from .models import CASH_BANK_CODES, CashCount, OwnerFunding, Payment, PaymentAllocation
 from apps.core.models import Partner
-from apps.core.forms import MoneyInput, MoneyField, enable_quick_create
+from apps.core.forms import MoneyField, enable_quick_create, MoneyInput
 from apps.accounting.models import Account
 
 
@@ -16,6 +16,7 @@ class PaymentForm(forms.ModelForm):
     class Meta:
         model = Payment
         fields = ['direction', 'partner', 'date', 'account', 'amount', 'reference', 'memo']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'direction': forms.Select(attrs={'class': 'form-select'}),
             'partner': forms.Select(attrs={'class': 'form-select'}),
@@ -57,12 +58,7 @@ class PaymentForm(forms.ModelForm):
 class PaymentAllocationForm(forms.Form):
     """Form for allocating payment to documents."""
     document_id = forms.IntegerField(widget=forms.HiddenInput())
-    amount = forms.DecimalField(
-        max_digits=18,
-        decimal_places=2,
-        min_value=0,
-        widget=MoneyInput()
-    )
+    amount = MoneyField(min_value=0)
 
 
 class OwnerFundingForm(forms.ModelForm):

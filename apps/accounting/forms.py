@@ -3,8 +3,7 @@ Forms for accounting app.
 """
 from decimal import Decimal
 from django import forms
-
-from apps.core.forms import MoneyInput
+from apps.core.forms import MoneyField, MoneyInput
 from django.forms import inlineformset_factory
 
 from .models import Account, AccountType, Journal, JournalEntry, JournalLine
@@ -70,6 +69,7 @@ class JournalLineForm(forms.ModelForm):
     class Meta:
         model = JournalLine
         fields = ['account', 'description', 'debit', 'credit', 'partner', 'project']
+        field_classes = {'debit': MoneyField, 'credit': MoneyField}
         widgets = {
             'account': forms.Select(attrs={'class': 'form-select'}),
             'description': forms.TextInput(attrs={'class': 'form-input'}),

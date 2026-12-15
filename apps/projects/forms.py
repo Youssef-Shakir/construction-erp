@@ -7,7 +7,7 @@ from django import forms
 from django.db import models
 from .models import Project
 from apps.core.models import Partner
-from apps.core.forms import MoneyInput, enable_quick_create
+from apps.core.forms import enable_quick_create, MoneyField, MoneyInput
 
 
 def selectable_projects(form, field='project'):
@@ -42,6 +42,7 @@ class ProjectForm(forms.ModelForm):
             'code', 'name', 'customer', 'status',
             'start_date', 'end_date', 'contract_value', 'budget', 'description'
         ]
+        field_classes = {'budget': MoneyField}
         widgets = {
             'code': forms.TextInput(attrs={'class': 'form-input'}),
             'name': forms.TextInput(attrs={'class': 'form-input'}),

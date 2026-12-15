@@ -12,6 +12,7 @@ from django.db import transaction
 from apps.accounting.posting import PostingError
 from apps.core.money import format_money
 from .models import Payment, PaymentAllocation
+from apps.core.money import format_money
 
 
 def allocate_payment(payment: Payment, document, amount: Decimal) -> PaymentAllocation:

@@ -4,7 +4,7 @@ Forms for invoicing app.
 from django import forms
 from .models import Invoice, Bill
 from apps.core.models import Partner
-from apps.core.forms import MoneyInput, enable_quick_create
+from apps.core.forms import enable_quick_create, MoneyField, MoneyInput
 from apps.projects.models import Project
 from apps.projects.forms import selectable_projects
 from apps.accounting.models import Account
@@ -16,6 +16,7 @@ class InvoiceForm(forms.ModelForm):
     class Meta:
         model = Invoice
         fields = ['project', 'customer', 'date', 'due_date', 'amount', 'description']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'project': forms.Select(attrs={'class': 'form-select'}),
             'customer': forms.Select(attrs={'class': 'form-select'}),
@@ -41,6 +42,7 @@ class BillForm(forms.ModelForm):
     class Meta:
         model = Bill
         fields = ['project', 'supplier', 'account', 'date', 'due_date', 'vendor_reference', 'amount', 'description']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'project': forms.Select(attrs={'class': 'form-select'}),
             'supplier': forms.Select(attrs={'class': 'form-select'}),

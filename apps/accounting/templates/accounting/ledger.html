@@ -67,7 +67,7 @@
                     <td class="money font-semibold">
                         {% with running_balance=running_balance|add:line.debit %}
                         {% with running_balance=running_balance|add:line.credit|default:0 %}
-                        {{ running_balance }}
+                        {{ running_balance|amount }}
                         {% endwith %}
                         {% endwith %}
                     </td>

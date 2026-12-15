@@ -7,7 +7,7 @@ from django import forms
 from .models import Expense, ExpenseBatch, PaperReceipt
 from .services import expense_accounts, find_duplicates, grouped_account_choices
 from apps.core.models import Partner
-from apps.core.forms import MoneyInput, MoneyField, enable_quick_create
+from apps.core.forms import MoneyField, enable_quick_create, MoneyInput
 from apps.projects.models import Project
 from apps.projects.forms import selectable_projects
 from apps.advances.models import CashAdvance
@@ -31,6 +31,7 @@ class ExpenseForm(forms.ModelForm):
         model = Expense
         fields = ['project', 'receipt_number', 'date', 'description', 'amount', 'account',
                   'paid_from', 'advance', 'partner']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'project': forms.Select(attrs={'class': 'form-select', 'data-searchable': ''}),
             'receipt_number': forms.TextInput(attrs={'class': 'form-input', 'inputmode': 'numeric',
@@ -148,6 +149,7 @@ class ExpenseLineForm(forms.ModelForm):
     class Meta:
         model = Expense
         fields = ['date', 'project', 'account', 'description', 'receipt_number', 'amount']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'project': forms.Select(attrs={'class': 'form-select'}),
@@ -197,6 +199,7 @@ class PaperReceiptForm(forms.ModelForm):
     class Meta:
         model = PaperReceipt
         fields = ['vendor_name', 'date', 'amount', 'description', 'received_from', 'notes']
+        field_classes = {'amount': MoneyField}
         widgets = {
             'vendor_name': forms.TextInput(attrs={'class': 'form-input'}),
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),

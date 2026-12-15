@@ -81,8 +81,8 @@
             <tfoot class="bg-gray-50 font-semibold">
                 <tr>
                     <td colspan="5" class="text-left">الإجمالي</td>
-                    <td class="money">{{ entry.total_debit }}</td>
-                    <td class="money">{{ entry.total_credit }}</td>
+                    <td class="money">{{ entry.total_debit|amount }}</td>
+                    <td class="money">{{ entry.total_credit|amount }}</td>
                 </tr>
             </tfoot>
         </table>

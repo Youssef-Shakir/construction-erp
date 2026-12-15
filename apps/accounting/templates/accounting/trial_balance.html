@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}ميزان المراجعة{% endblock %}
 {% block page_title %}ميزان المراجعة{% endblock %}
@@ -36,8 +37,8 @@
                 <tr>
                     <td class="font-mono">{{ item.account.code }}</td>
                     <td>{{ item.account.name }}</td>
-                    <td class="money">{% if item.debit > 0 %}{{ item.debit }}{% endif %}</td>
-                    <td class="money">{% if item.credit > 0 %}{{ item.credit }}{% endif %}</td>
+                    <td class="money">{% if item.debit > 0 %}{{ item.debit|amount }}{% endif %}</td>
+                    <td class="money">{% if item.credit > 0 %}{{ item.credit|amount }}{% endif %}</td>
                 </tr>
                 {% empty %}
                 <tr>
@@ -48,8 +49,8 @@
             <tfoot class="bg-gray-50 font-semibold">
                 <tr>
                     <td colspan="2" class="text-left">الإجمالي</td>
-                    <td class="money">{{ data.total_debit }}</td>
-                    <td class="money">{{ data.total_credit }}</td>
+                    <td class="money">{{ data.total_debit|amount }}</td>
+                    <td class="money">{{ data.total_credit|amount }}</td>
                 </tr>
             </tfoot>
         </table>

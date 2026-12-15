@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}قائمة الدخل{% endblock %}
 {% block page_title %}قائمة الدخل{% endblock %}
@@ -48,7 +49,7 @@
                     {% for item in revenue_data %}
                     <tr>
                         <td class="py-1">{{ item.account.code }} - {{ item.account.name }}</td>
-                        <td class="py-1 text-left money w-32">{{ item.balance }}</td>
+                        <td class="py-1 text-left money w-32">{{ item.balance|amount }}</td>
                     </tr>
                     {% empty %}
                     <tr>
@@ -59,7 +60,7 @@
                 <tfoot>
                     <tr class="font-semibold border-t">
                         <td class="py-2">إجمالي الإيرادات</td>
-                        <td class="py-2 text-left money text-green-600">{{ total_revenue }}</td>
+                        <td class="py-2 text-left money text-green-600">{{ total_revenue|amount }}</td>
                     </tr>
                 </tfoot>
             </table>
@@ -73,7 +74,7 @@
                     {% for item in expense_data %}
                     <tr>
                         <td class="py-1">{{ item.account.code }} - {{ item.account.name }}</td>
-                        <td class="py-1 text-left money w-32">{{ item.balance }}</td>
+                        <td class="py-1 text-left money w-32">{{ item.balance|amount }}</td>
                     </tr>
                     {% empty %}
                     <tr>
@@ -84,7 +85,7 @@
                 <tfoot>
                     <tr class="font-semibold border-t">
                         <td class="py-2">إجمالي المصروفات</td>
-                        <td class="py-2 text-left money text-red-600">{{ total_expenses }}</td>
+                        <td class="py-2 text-left money text-red-600">{{ total_expenses|amount }}</td>
                     </tr>
                 </tfoot>
             </table>
@@ -96,7 +97,7 @@
                 <tr class="font-bold text-lg">
                     <td>صافي الدخل</td>
                     <td class="text-left money w-32 {% if net_income >= 0 %}text-green-600{% else %}text-red-600{% endif %}">
-                        {{ net_income }}
+                        {{ net_income|amount }}
                     </td>
                 </tr>
             </table>

@@ -1,6 +1,7 @@
 """
 Views for expenses app.
 """
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.shortcuts import render, redirect, get_object_or_404
@@ -160,6 +161,14 @@ def _add_another_url(request, expense):
     return reverse('expenses:create') + '?' + urlencode(params)
 
 
+def _budget_warning(request, project, amount):
+    """Flash a warning when this cost takes the project to 80%+ of its budget."""
+    from apps.projects.budget import budget_warning
+    text = budget_warning(project, amount)
+    if text:
+        messages.warning(request, text)
+
+
 def _cash_warning(request, expense):
     """Flash a warning when this expense would take the cash box / bank below zero."""
     shortfall = shortfall_for(expense)
@@ -191,6 +200,7 @@ def expense_create(request):
 
             messages.success(request, f'تم إنشاء المصروف {expense.expense_number}')
             _cash_warning(request, expense)
+            _budget_warning(request, expense.project, expense.amount)
             if 'save_add' in request.POST:
                 return redirect(_add_another_url(request, expense))
             return redirect_next(request, 'expenses:detail', pk=expense.pk)
@@ -533,11 +543,12 @@ def expense_bulk(request):
     Many expenses of one project typed at once in a grid (one row per
     receipt). Each row becomes a DRAFT expense; posting stays in review.
     """
+    can_post = can_post_document(request.user)
     accounts = expense_accounts()
     row_kwargs = {'account_queryset': accounts, 'account_choices': grouped_account_choices(request.user)}
     duplicates = {}
     if request.method == 'POST':
-        header = BulkExpenseHeaderForm(request.POST)
+        header = BulkExpenseHeaderForm(request.POST, can_post=can_post)
         rows = BulkExpenseRowFormSet(request.POST, prefix='rows', form_kwargs=row_kwargs)
         if header.is_valid() and rows.is_valid():
             h = header.cleaned_data
@@ -548,26 +559,37 @@ def expense_bulk(request):
                                        'ثم اختر "الحفظ رغم التكرار".')
             else:
                 try:
+                    post_now = bool(can_post and h.get('post_now'))
                     created = create_bulk_expenses(user=request.user, project=h['project'],
-                                                   paid_from=h['paid_from'], advance=h['advance'], rows=filled)
+                                                   paid_from=h['paid_from'], advance=h['advance'], rows=filled,
+                                                   post=post_now)
                 except ValidationError as exc:
                     header.add_error(None, ' '.join(exc.messages))
                 else:
                     total = sum(e.amount for e in created)
-                    messages.success(request, f'تم إنشاء {len(created)} مصروف كمسودات بمجموع {format_money(total)}')
-                    code, _amount = cash_outflow(created[0])
-                    shortfall = cash_shortfall(code, total) if code else None
+                    if post_now:
+                        messages.success(request, f'تم إنشاء وترحيل {len(created)} مصروف بمجموع {format_money(total)}')
+                        warn_negative_cash(request, created[0].credits_cash_account)
+                        shortfall = None
+                    else:
+                        messages.success(request, f'تم إنشاء {len(created)} مصروف كمسودات بمجموع {format_money(total)}')
+                        code, _amount = cash_outflow(created[0])
+                        shortfall = cash_shortfall(code, total) if code else None
                     if shortfall:
                         messages.warning(
                             request,
                             f'تنبيه: رصيد {shortfall["name"]} الحالي {format_money(shortfall["balance"])} '
                             f'وسيصبح {format_money(shortfall["after"])} بعد ترحيل هذه المصاريف.')
+                    if not post_now:  # posted ones are already in the project's spending
+                        _budget_warning(request, h['project'], total)
+                    elif h['project']:
+                        _budget_warning(request, h['project'], Decimal('0'))
                     if h['project']:
                         return redirect_next(request, 'projects:detail', pk=h['project'].pk)
                     return redirect(reverse('expenses:list') + '?status=draft')
     else:
         project = project_from_query(request)
-        header = BulkExpenseHeaderForm(initial={'project': project, 'date': timezone.localdate(),
+        header = BulkExpenseHeaderForm(can_post=can_post, initial={'project': project, 'date': timezone.localdate(),
                                                 'paid_from': Expense.PAID_FROM_CASH})
         rows = BulkExpenseRowFormSet(prefix='rows', form_kwargs=row_kwargs)
     return render(request, 'expenses/expense_bulk.html', {

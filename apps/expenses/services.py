@@ -756,13 +756,15 @@ def bulk_duplicates(project, rows):
     return found
 
 
-def create_bulk_expenses(*, user, project, paid_from, advance, rows):
+def create_bulk_expenses(*, user, project, paid_from, advance, rows, post=False):
     """
     `rows` is [(row_no, {'date', 'receipt_number', 'description', 'account',
-    'amount'})]. Creates one DRAFT expense per row, all or nothing. Raises
-    ValidationError naming the row when one is invalid.
+    'amount'})]. Creates one DRAFT expense per row - and posts them when
+    `post` (callers check the user may post) - all or nothing. Raises
+    ValidationError naming the row when one is invalid or can't be posted.
     """
     from django.core.exceptions import ValidationError
+    from apps.accounting.posting import PostingError
 
     total = sum((d['amount'] for _n, d in rows), Decimal('0'))
     if paid_from == Expense.PAID_FROM_ADVANCE and advance is not None and total > advance.remaining:
@@ -784,5 +786,10 @@ def create_bulk_expenses(*, user, project, paid_from, advance, rows):
             except ValidationError as exc:
                 raise ValidationError(f'السطر {row_no}: ' + ' '.join(exc.messages))
             expense.save()
+            if post:
+                try:
+                    expense.post(user=user)
+                except PostingError as exc:
+                    raise ValidationError(f'السطر {row_no}: {exc}')
             created.append(expense)
     return created

@@ -65,9 +65,46 @@
     </div>
     <div class="financial-strip-item">
         <div class="financial-strip-label">السلف المفتوحة</div>
-        <div class="financial-strip-value text-orange-600 money">{{ project.open_advances }}</div>
+        <div class="financial-strip-value text-orange-600 money">{{ project.open_advances|amount }}</div>
     </div>
 </div>
+
+{% if budget %}
+<div class="panel p-4 mb-6 budget-panel budget-{{ budget.level }}">
+    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+        <h3 class="font-semibold">الميزانية</h3>
+        <span class="text-sm">
+            صُرف <span class="money font-semibold">{{ budget.spent|amount }}</span>
+            من <span class="money">{{ budget.budget|amount }}</span>
+            (<strong>{{ budget.pct }}%</strong>) ·
+            {% if budget.remaining >= 0 %}المتبقي <span class="money">{{ budget.remaining|amount }}</span>
+            {% else %}<span class="text-red-700 font-semibold">تجاوز بمقدار <span class="money">{{ budget.remaining|amount|cut:"-" }}</span></span>{% endif %}
+        </span>
+    </div>
+    <div class="budget-bar" role="progressbar" aria-valuenow="{{ budget.pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="نسبة الصرف من الميزانية">
+        <span style="width: {{ budget.bar }}%"></span>
+    </div>
+    {% if budget.level == 'over' %}<p class="text-xs text-red-700 mt-2">تجاوز المشروع ميزانيته.</p>
+    {% elif budget.level == 'warning' %}<p class="text-xs text-orange-700 mt-2">قارب المشروع ميزانيته.</p>{% endif %}
+</div>
+{% endif %}
+
+{% if billing %}
+<div class="panel p-4 mb-6">
+    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+        <h3 class="font-semibold">العقد والمستخلصات</h3>
+        <a href="{% url 'projects:progress_bill' project.pk %}" class="btn btn-secondary btn-sm">+ مستخلص جديد</a>
+    </div>
+    <p class="text-sm mb-2">
+        قيمة العقد <span class="money font-semibold">{{ billing.contract|amount }}</span> ·
+        تمت فوترة <span class="money">{{ billing.invoiced|amount }}</span> (<strong>{{ billing.pct|stringformat:".1f" }}%</strong>{% if billing.count %}، {{ billing.count }} مستخلص{% endif %}) ·
+        المتبقي للفوترة <span class="money">{{ billing.remaining|amount }}</span>
+    </p>
+    <div class="budget-bar" role="progressbar" aria-valuenow="{{ billing.pct|stringformat:".1f" }}" aria-valuemin="0" aria-valuemax="100" aria-label="نسبة الفوترة من العقد">
+        <span style="width: {% if billing.pct > 100 %}100{% else %}{{ billing.pct|stringformat:".0f" }}{% endif %}%"></span>
+    </div>
+</div>
+{% endif %}
 
 <!-- Project details (hidden when there is nothing to show) -->
 {% if has_details %}
@@ -156,7 +193,10 @@
 
     <!-- Invoices tab -->
     <div id="tab-invoices" class="tab-content p-4 hidden">
-        <div class="mb-3"><a href="{% url 'invoicing:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ فاتورة للعميل</a></div>
+        <div class="mb-3 page-actions">
+            <a href="{% url 'invoicing:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ فاتورة للعميل</a>
+            <a href="{% url 'projects:progress_bill' project.pk %}" class="btn btn-secondary btn-sm">+ مستخلص (نسبة إنجاز)</a>
+        </div>
         {% if invoices %}
         <table class="data-table">
             <thead>
@@ -194,6 +234,23 @@
     <!-- Bills tab -->
     <div id="tab-bills" class="tab-content p-4 hidden">
         <div class="mb-3"><a href="{% url 'bills:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ فاتورة مورد</a></div>
+        {% if supplier_rows %}
+        <h4 class="text-sm font-semibold mb-2">أرصدة الموردين والمقاولين الثانويين على المشروع</h4>
+        <table class="data-table mb-4">
+            <thead><tr><th>المورد / المقاول</th><th>عدد الفواتير</th><th class="text-left">المفوتر</th><th class="text-left">المدفوع</th><th class="text-left">المتبقي له</th></tr></thead>
+            <tbody>
+                {% for r in supplier_rows %}
+                <tr>
+                    <td><a href="{% url 'core:partner_detail' r.supplier.pk %}" class="text-primary-600 hover:underline">{{ r.supplier.name }}</a></td>
+                    <td>{{ r.count }}</td>
+                    <td class="money">{{ r.billed|amount }}</td>
+                    <td class="money">{{ r.paid|amount }}</td>
+                    <td class="money font-semibold {% if r.remaining > 0 %}text-orange-700{% endif %}">{{ r.remaining|amount }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
         {% if bills %}
         <table class="data-table">
             <thead>

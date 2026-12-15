@@ -45,6 +45,13 @@
                 </div>
 
                 <div class="form-group">
+                    <label class="form-label" for="{{ form.lock_date.id_for_label }}">{{ form.lock_date.label }}</label>
+                    {{ form.lock_date }}
+                    <p class="text-xs text-gray-500 mt-1">{{ form.lock_date.help_text }} مثال: 2026-11-30 يقفل كل ما قبل شهر 12.</p>
+                    {% if form.lock_date.errors %}<p class="form-error">{{ form.lock_date.errors.0 }}</p>{% endif %}
+                </div>
+
+                <div class="form-group">
                     <label class="form-label">الرقم الضريبي</label>
                     {{ form.tax_number }}
                     {% if form.tax_number.errors %}<p class="form-error">{{ form.tax_number.errors.0 }}</p>{% endif %}

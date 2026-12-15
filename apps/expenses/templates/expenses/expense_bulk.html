@@ -18,7 +18,7 @@
 <div class="max-w-6xl">
     <p class="text-sm text-gray-600 mb-3">
         سطر لكل وصل. الأسطر الفارغة تُتجاهل، والسطر بدون تاريخ يأخذ التاريخ الافتراضي.
-        كل سطر يُحفظ كمصروف <strong>مسودة</strong> ويُرحّل لاحقاً من "بانتظار الترحيل".
+        كل سطر يُحفظ كمصروف <strong>مسودة</strong> ويُرحّل لاحقاً من "بانتظار الترحيل"{% if header.post_now %}، أو اختر "ترحيل مباشرة"{% endif %}.
         <span class="text-gray-500">Enter في خانة المبلغ ينقل للسطر التالي ويضيف سطراً عند الحاجة.</span>
     </p>
 
@@ -45,6 +45,11 @@
                     {{ header.advance }}{% if header.advance.errors %}<p class="form-error">{{ header.advance.errors.0 }}</p>{% endif %}
                 </div>
             </div>
+            {% if header.post_now %}
+            <label class="inline-flex items-center gap-2 mt-3 text-sm">
+                {{ header.post_now }} {{ header.post_now.label }}
+            </label>
+            {% endif %}
             {% if duplicates %}
             <label class="inline-flex items-center gap-2 mt-3 text-sm text-orange-700">
                 {{ header.confirm_duplicate }} {{ header.confirm_duplicate.label }}
@@ -118,7 +123,7 @@
 
         <div class="form-actions">
             <a href="{{ cancel_url|default:'/expenses/' }}" class="btn btn-secondary">إلغاء</a>
-            <button type="submit" class="btn btn-primary">حفظ كمسودات</button>
+            <button type="submit" class="btn btn-primary">حفظ</button>
         </div>
     </form>
 </div>

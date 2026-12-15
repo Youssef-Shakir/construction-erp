@@ -43,14 +43,11 @@ def project_list(request):
     page = paginator.get_page(request.GET.get('page', 1))
 
     # Posted costs of the projects on this page: one aggregate query.
-    from apps.accounting.models import JournalLine
-    costs = dict(
-        JournalLine.objects.filter(project__in=[p.pk for p in page], entry__is_posted=True,
-                                   account__account_type__code='expense')
-        .values('project').annotate(total=Sum('debit') - Sum('credit')).values_list('project', 'total')
-    )
+    from .budget import budget_state, project_costs
+    costs = project_costs(page)
     for project in page:
         project.costs = costs.get(project.pk) or Decimal('0')
+        project.budget_info = budget_state(project.budget, project.costs)
 
     return render(request, 'projects/project_list.html', {
         'projects': page,
@@ -119,6 +116,8 @@ def project_edit(request, pk):
 @login_required
 def project_detail(request, pk):
     """View project details with financial summary."""
+    from .billing import billing_summary, supplier_balances
+    from .budget import project_budget
     from django.contrib.contenttypes.models import ContentType
     from apps.core.models import Attachment
     from apps.invoicing.models import Invoice, Bill
@@ -185,6 +184,9 @@ def project_detail(request, pk):
         'breakdown': breakdown,
         'breakdown_total': breakdown_total,
         'has_details': bool(project.start_date or project.end_date or project.budget or project.description),
+        'budget': project_budget(project),
+        'billing': billing_summary(project),
+        'supplier_rows': supplier_balances(project),
         'active_tab': request.GET.get('tab') or 'expenses',
         'content_type_id': content_type.pk,
         'object_id': project.pk,
@@ -211,3 +213,36 @@ def project_report_pdf(request, pk):
     return render_pdf(request, 'projects/project_report_pdf.html',
                       {'project': project, **statement},
                       f'project_{project.code}_report.pdf')
+
+
+@login_required
+def progress_bill(request, pk):
+    """New progress bill (مستخلص) for the project: a draft customer invoice."""
+    from django.contrib import messages
+    from django.utils import timezone
+
+    from .billing import billing_summary, create_progress_invoice
+    from .forms import ProgressBillForm
+
+    project = get_object_or_404(Project.objects.select_related('customer'), pk=pk)
+    summary = billing_summary(project)
+    if request.method == 'POST':
+        form = ProgressBillForm(request.POST)
+        if form.is_valid():
+            d = form.cleaned_data
+            try:
+                invoice = create_progress_invoice(
+                    project=project, cumulative_pct=d['cumulative_pct'], date=d['date'], user=request.user,
+                    due_days=d['due_days'], note=d.get('note', ''))
+            except ValueError as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(request, f'تم إنشاء {invoice.description.split(" - ")[0]} '
+                                          f'({invoice.invoice_number}) كمسودة')
+                return redirect('invoicing:detail', pk=invoice.pk)
+    else:
+        form = ProgressBillForm(initial={'date': timezone.localdate(), 'due_days': 30,
+                                         'cumulative_pct': summary['pct'] if summary else None})
+    return render(request, 'projects/progress_bill.html', {
+        'project': project, 'summary': summary, 'form': form,
+    })

@@ -1,6 +1,8 @@
 """
 Forms for projects app.
 """
+from decimal import Decimal
+
 from django import forms
 from django.db import models
 from .models import Project
@@ -38,7 +40,7 @@ class ProjectForm(forms.ModelForm):
         model = Project
         fields = [
             'code', 'name', 'customer', 'status',
-            'start_date', 'end_date', 'budget', 'description'
+            'start_date', 'end_date', 'contract_value', 'budget', 'description'
         ]
         widgets = {
             'code': forms.TextInput(attrs={'class': 'form-input'}),
@@ -48,6 +50,7 @@ class ProjectForm(forms.ModelForm):
             'start_date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'end_date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'budget': MoneyInput(),
+            'contract_value': MoneyInput(),
             'description': forms.Textarea(attrs={'class': 'form-input', 'rows': 3}),
         }
 
@@ -60,3 +63,18 @@ class ProjectForm(forms.ModelForm):
         ).order_by('name')
         self.fields['customer'].required = False
         enable_quick_create(self.fields['customer'], 'customer')
+
+
+class ProgressBillForm(forms.Form):
+    """New progress bill (مستخلص): cumulative completion % of the contract."""
+    cumulative_pct = forms.DecimalField(
+        label='نسبة الإنجاز التراكمية %', min_value=Decimal('0.01'), max_value=Decimal('100'),
+        max_digits=5, decimal_places=2,
+        widget=forms.TextInput(attrs={'class': 'form-input', 'inputmode': 'decimal', 'autocomplete': 'off',
+                                      'data-progress-pct': ''}))
+    date = forms.DateField(label='تاريخ المستخلص',
+                           widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'))
+    due_days = forms.IntegerField(label='يستحق بعد (يوم)', min_value=0, max_value=365, initial=30,
+                                  widget=forms.TextInput(attrs={'class': 'form-input', 'inputmode': 'numeric'}))
+    note = forms.CharField(label='ملاحظة', max_length=200, required=False,
+                           widget=forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'مثال: أعمال الهيكل الخرساني'}))

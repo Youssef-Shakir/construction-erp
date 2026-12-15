@@ -224,6 +224,15 @@ def attention_items(user, today):
             add(f"{_n(drafts, 'مستند لم يُعتمد بعد', 'مستندات لم تُعتمد بعد')}",
                 reverse('expenses:list') + '?status=draft', 'راجع واعتمد', 'info')
 
+        from apps.projects.budget import projects_over_warning
+        for project, state in projects_over_warning()[:5]:
+            if state['level'] == 'over':
+                add(f"المشروع {project.code} - {project.name} تجاوز ميزانيته ({state['pct']}%)",
+                    reverse('projects:detail', args=[project.pk]), 'عرض', 'danger', state['spent'])
+            else:
+                add(f"المشروع {project.code} - {project.name} صرف {state['pct']}% من ميزانيته",
+                    reverse('projects:detail', args=[project.pk]), 'عرض', 'warning', state['spent'])
+
         stale = CashAdvance.objects.filter(status='posted', date__lt=today - timedelta(days=30)).count()
         if stale:
             add(f"{_n(stale, 'موظف لم يُسوِّ سلفته', 'موظفين لم يسوّوا سلفهم')} منذ أكثر من شهر",
@@ -307,8 +316,19 @@ def data_entry_home(user):
     rejected = queue_rows(created_by=user, show='rejected')
     rejected.sort(key=lambda r: r['rejection'].rejected_at, reverse=True)
     from apps.expenses.models import Expense
+    entered = list(Expense.objects.filter(created_by=user, created_at__date=today)
+                   .exclude(status='cancelled').select_related('project', 'account').order_by('created_at'))
+    by_project = {}
+    for e in entered:
+        key = e.project.code if e.project else 'الشركة'
+        row = by_project.setdefault(key, {'project': key, 'count': 0, 'total': Decimal('0')})
+        row['count'] += 1
+        row['total'] += e.amount
     return {
         'today': today,
+        'entered_list': entered[::-1],
+        'entered_total': sum((e.amount for e in entered), Decimal('0')),
+        'entered_by_project': sorted(by_project.values(), key=lambda r: r['project']),
         'today_text': arabic_date(today),
         'greeting': greeting(),
         'currency': _currency_symbol(),

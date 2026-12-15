@@ -66,7 +66,8 @@
                 </td>
                 <td>{{ project.start_date|date:"Y-m-d"|default:"-" }}</td>
                 <td class="money">{% if project.budget %}{{ project.budget|amount }}{% else %}—{% endif %}</td>
-                <td class="money">{{ project.costs|amount }}</td>
+                <td class="money">{{ project.costs|amount }}{% if project.budget_info %}
+                    <span class="budget-chip budget-{{ project.budget_info.level }}" title="من الميزانية">{{ project.budget_info.pct }}%</span>{% endif %}</td>
                 <td>
                     <a href="{% url 'projects:edit' project.pk %}" class="text-sm text-gray-500 hover:text-gray-700">تعديل</a>
                 </td>

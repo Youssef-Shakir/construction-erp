@@ -545,6 +545,14 @@
 .bulk-table tr.row-error td, .bulk-table tr.bulk-error td { background: #fef2f2; }
 .bulk-table td { padding-top: 2px; padding-bottom: 2px; }
 .bulk-table .form-input, .bulk-table .form-select { min-width: 0; }
+.budget-chip { @apply text-xs rounded px-1 mr-1 font-medium; }
+.budget-chip.budget-ok { @apply bg-gray-100 text-gray-600; }
+.budget-chip.budget-warning { @apply bg-orange-100 text-orange-800; }
+.budget-chip.budget-over { @apply bg-red-100 text-red-800; }
+.budget-bar { @apply h-2 w-full rounded bg-gray-100 overflow-hidden; }
+.budget-bar > span { @apply block h-full bg-blue-600; }
+.budget-warning .budget-bar > span { @apply bg-orange-500; }
+.budget-over .budget-bar > span { @apply bg-red-600; }
 .btn-icon { display: inline-flex; align-items: center; justify-content: center; @apply w-7 h-7 rounded text-gray-400 hover:text-red-600 hover:bg-red-50; }
 .import-preview tr.row-warning td { background: #fffbeb; }
 .input-flag { border-color: #d97706; }

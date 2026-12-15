@@ -76,7 +76,7 @@ class CompanySettingsForm(forms.ModelForm):
         model = CompanySettings
         fields = [
             'name', 'currency', 'currency_symbol', 'fiscal_year_start',
-            'address', 'phone', 'email', 'tax_number', 'logo',
+            'address', 'phone', 'email', 'tax_number', 'logo', 'lock_date',
             'pdf_accent_color', 'pdf_header_note', 'invoice_terms', 'pdf_footer_text',
             'pdf_show_signatures',
         ]
@@ -90,6 +90,7 @@ class CompanySettingsForm(forms.ModelForm):
             'email': forms.EmailInput(attrs={'class': 'form-input'}),
             'tax_number': forms.TextInput(attrs={'class': 'form-input'}),
             'logo': forms.FileInput(attrs={'class': 'form-input'}),
+            'lock_date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'),
             'pdf_accent_color': forms.TextInput(attrs={'type': 'color', 'class': 'form-color'}),
             'pdf_header_note': forms.TextInput(attrs={'class': 'form-input'}),
             'invoice_terms': forms.Textarea(attrs={'class': 'form-input', 'rows': 3}),

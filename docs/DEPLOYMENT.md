@@ -170,12 +170,25 @@ document number to link it (or picks it from the "من صندوق المسح" li
 Imported originals are kept in `SCAN_INBOX_DIR/processed/<date>/` (prune after your
 retention period); rejected files go to `rejected/` with a `.error.txt` reason.
 
-## 3. Backups (both, nightly, and test a restore)
+## 3. Backups (both, nightly, off the VPS, and test a restore)
+
+`scripts/backup.sh` dumps the database (checked with `pg_restore --list`) and
+exports the uploaded files from MinIO or the media volume
+(`manage.py export_media`: everything on Sundays, the last two days' files on
+other nights), then copies both off the VPS with rclone.
 
 ```bash
-pg_dump -Fc construction_erp > /backup/erp-$(date +%F).dump
-rsync -a /srv/construction-erp/media/ /backup/media/
+sudo apt install rclone && rclone config        # once: e.g. a Google Drive or Backblaze remote
+echo 'BACKUP_REMOTE=gdrive:codia-backups' >> .env
+scripts/backup.sh --full                        # first run: everything
+crontab -e
+#   30 2 * * * /srv/construction-erp/scripts/backup.sh >> /srv/construction-erp/logs/backup.log 2>&1
 ```
+
+Local copies (`backups/daily/`) are kept 30 days, remote ones 120 days. The
+script exits with an error when `BACKUP_REMOTE` is missing, so a backup that
+only lives on the VPS is noticed. Restore steps are at the top of the script.
+Test a restore into a scratch database every few months.
 
 ## 4. Go-live checklist
 

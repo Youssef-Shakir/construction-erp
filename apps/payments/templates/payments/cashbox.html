@@ -27,6 +27,41 @@
     <div class="financial-strip-item"><div class="financial-strip-label">رصيد آخر المدة ({{ date_to|date:"Y-m-d" }})</div><div class="financial-strip-value money {% if closing < 0 %}text-red-600{% endif %}">{{ closing|amount }}</div></div>
 </div>
 
+{% if account and count_form or counts %}
+<div class="panel p-4 mb-4">
+    <h3 class="font-semibold mb-1">مطابقة {{ account.name }}</h3>
+    <p class="text-xs text-gray-600 mb-3">اعدد الصندوق أو انظر رصيد كشف البنك، وسجّل المبلغ هنا. يُقارن بالرصيد في الدفاتر في نفس التاريخ.</p>
+    {% if count_form %}
+    <form method="post" action="{% url 'payments:cash_count_create' %}" class="flex flex-wrap items-end gap-2 mb-3">
+        {% csrf_token %}
+        <input type="hidden" name="account" value="{{ account.pk }}">
+        <label class="text-sm">التاريخ {{ count_form.date }}</label>
+        <label class="text-sm">الرصيد الفعلي {{ count_form.counted_amount }}</label>
+        <label class="text-sm flex-1 min-w-[12rem]">ملاحظات {{ count_form.notes }}</label>
+        <button type="submit" class="btn btn-primary btn-sm">سجّل المطابقة</button>
+    </form>
+    {% endif %}
+    {% if counts %}
+    <table class="data-table">
+        <thead><tr><th>التاريخ</th><th class="text-left">الفعلي</th><th class="text-left">الدفاتر</th><th class="text-left">الفرق</th><th>ملاحظات</th><th>سجّلها</th></tr></thead>
+        <tbody>
+            {% for c in counts %}{% with diff=c.difference %}
+            <tr>
+                <td>{{ c.date|date:"Y-m-d" }}</td>
+                <td class="money">{{ c.counted_amount|amount }}</td>
+                <td class="money">{{ c.book_balance|amount }}</td>
+                <td class="money font-semibold {% if diff < 0 %}text-red-700{% elif diff > 0 %}text-orange-700{% else %}text-green-700{% endif %}">
+                    {% if diff == 0 %}مطابق{% else %}{{ diff|amount }}{% endif %}</td>
+                <td class="cell-truncate">{{ c.notes }}</td>
+                <td class="text-xs text-gray-600">{{ c.created_by.get_full_name|default:"" }}</td>
+            </tr>
+            {% endwith %}{% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</div>
+{% endif %}
+
 <div class="panel">
     {% if not account %}
     <p class="p-8 text-center text-gray-500">الحساب غير موجود في دليل الحسابات</p>

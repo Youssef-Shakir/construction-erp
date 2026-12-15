@@ -72,6 +72,11 @@ class CompanySettings(models.Model):
     email = models.EmailField('البريد الإلكتروني', blank=True)
     tax_number = models.CharField('الرقم الضريبي', max_length=50, blank=True)
     logo = models.ImageField('الشعار', upload_to='company/', blank=True, null=True)
+    # Closed months: nothing can be posted on or before this date. Cancelling
+    # a document from a closed month reverses it on the first open day.
+    lock_date = models.DateField(
+        'الحسابات مقفلة حتى', null=True, blank=True,
+        help_text='لا يمكن ترحيل أي قيد بتاريخ هذا اليوم أو قبله. اتركه فارغاً لفتح كل الفترات.')
 
     # Printed documents (invoices, statements, vouchers): editable from company settings
     pdf_accent_color = models.CharField('لون المستندات', max_length=7, default='#1d4ed8')

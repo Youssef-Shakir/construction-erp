@@ -265,6 +265,10 @@ def bill_create(request):
             _save_attachments(request, Bill, bill.pk)
 
             messages.success(request, f'تم إنشاء فاتورة المورد {bill.bill_number}')
+            from apps.projects.budget import budget_warning
+            warning = budget_warning(bill.project, bill.amount)
+            if warning:
+                messages.warning(request, warning)
             return redirect_next(request, 'bills:detail', pk=bill.pk)
     else:
         initial = {

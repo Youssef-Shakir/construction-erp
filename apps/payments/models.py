@@ -387,3 +387,42 @@ class OwnerFunding(AuditMixin, models.Model):
                 reverse_entry(self.journal_entry, self.date, user)
             self.status = 'cancelled'
             self.save()
+
+
+class CashCount(AuditMixin, models.Model):
+    """
+    A reconciliation check: the cash counted in the box, or the balance on
+    the bank statement, on a date. Only the counted amount is stored; the
+    book balance and the difference are always derived from the ledger, so
+    a later posting dated on or before the count changes the difference.
+    """
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='cash_counts',
+                                verbose_name='الحساب')
+    date = models.DateField('تاريخ الجرد / كشف الحساب')
+    counted_amount = models.DecimalField('الرصيد الفعلي', max_digits=18, decimal_places=2,
+                                         help_text='المبلغ المعدود في الصندوق أو الرصيد في كشف البنك')
+    notes = models.CharField('ملاحظات', max_length=255, blank=True)
+
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = 'مطابقة صندوق / بنك'
+        verbose_name_plural = 'مطابقات الصندوق والبنك'
+        ordering = ['-date', '-pk']
+
+    def __str__(self):
+        return f'{self.account} {self.date:%Y-%m-%d}: {format_money(self.counted_amount)}'
+
+    def clean(self):
+        if self.account_id and self.account.code not in CASH_BANK_CODES:
+            raise ValidationError('المطابقة للصندوق أو البنك فقط')
+
+    @property
+    def book_balance(self):
+        from apps.accounting.posting import get_account_balance
+        return get_account_balance(self.account, as_of_date=self.date)
+
+    @property
+    def difference(self):
+        """Counted minus books: negative = money missing, positive = extra cash."""
+        return self.counted_amount - self.book_balance

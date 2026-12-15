@@ -60,6 +60,30 @@
     </section>
 
     <section>
+        <h3 class="home-title">ما أدخلته اليوم{% if entered_list %} ({{ entered_list|length }}){% endif %}</h3>
+        <div class="home-panel">
+            {% if entered_list %}
+            <p class="text-xs text-gray-600 px-3 pt-2">
+                راجعها مع الوصولات قبل نهاية اليوم ·
+                المجموع <span class="money font-semibold">{{ entered_total|amount }}</span>
+                {% for r in entered_by_project %} · {{ r.project }}: {{ r.count }} (<span class="money">{{ r.total|amount }}</span>){% endfor %}
+            </p>
+            {% for e in entered_list %}
+            <a href="{% url 'expenses:detail' e.pk %}" class="row-link">
+                <span class="row-main">
+                    <span class="row-title">{{ e.expense_number }} — {{ e.description|truncatechars:60 }}</span>
+                    <span class="row-sub">{{ e.created_at|time:"H:i" }} · {{ e.date|date:"Y-m-d" }}{% if e.project %} · {{ e.project.code }}{% endif %}{% if e.receipt_number %} · وصل {{ e.receipt_number }}{% endif %} · {{ e.account.name }}{% if e.status != 'draft' %} · <span class="chip">{{ e.get_status_display }}</span>{% endif %}</span>
+                </span>
+                <span class="row-amount money">{{ e.amount|amount }}</span>
+            </a>
+            {% endfor %}
+            {% else %}
+            <p class="home-empty">لم تُدخل شيئاً اليوم بعد</p>
+            {% endif %}
+        </div>
+    </section>
+
+    <section>
         <h3 class="home-title">مسوداتي بانتظار الاعتماد ({{ drafts_count }})</h3>
         <div class="home-panel">
             {% for r in drafts %}

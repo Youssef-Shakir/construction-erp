@@ -4,7 +4,7 @@ Forms for payments app.
 from decimal import Decimal
 
 from django import forms
-from .models import CASH_BANK_CODES, OwnerFunding, Payment, PaymentAllocation
+from .models import CASH_BANK_CODES, CashCount, OwnerFunding, Payment, PaymentAllocation
 from apps.core.models import Partner
 from apps.core.forms import MoneyInput, MoneyField, enable_quick_create
 from apps.accounting.models import Account
@@ -90,3 +90,22 @@ class CashboxFilterForm(forms.Form):
                                 widget=forms.Select(attrs={'class': 'form-select'}))
     date_from = forms.DateField(required=False, widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}))
     date_to = forms.DateField(required=False, widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}))
+
+
+class CashCountForm(forms.ModelForm):
+    """Counted cash / bank statement balance on a date (reconciliation)."""
+    counted_amount = MoneyField(label='الرصيد الفعلي')
+
+    class Meta:
+        model = CashCount
+        fields = ['account', 'date', 'counted_amount', 'notes']
+        widgets = {
+            'account': forms.Select(attrs={'class': 'form-select'}),
+            'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'),
+            'notes': forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'مثال: جرد نهاية الشهر'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['account'].queryset = Account.objects.filter(code__in=CASH_BANK_CODES, is_active=True).order_by('code')
+        self.fields['account'].empty_label = None

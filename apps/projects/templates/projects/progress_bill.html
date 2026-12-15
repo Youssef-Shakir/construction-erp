@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}مستخلص جديد - {{ project.code }}{% endblock %}
+{% block page_title %}مستخلص جديد — {{ project.code }} {{ project.name }}{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb">
+    <a href="{% url 'dashboard:home' %}">الرئيسية</a>
+    <span class="separator">/</span>
+    <a href="{% url 'projects:list' %}">المشاريع</a>
+    <span class="separator">/</span>
+    <a href="{% url 'projects:detail' project.pk %}">{{ project.code }}</a>
+    <span class="separator">/</span>
+    <span class="current">مستخلص جديد</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl">
+    {% if not summary %}
+    <div class="notice notice-error mb-4">
+        لا توجد قيمة عقد لهذا المشروع.
+        <a href="{% url 'projects:edit' project.pk %}" class="underline">أدخل قيمة العقد</a> ثم عد إلى هنا.
+    </div>
+    {% elif not project.customer %}
+    <div class="notice notice-error mb-4">
+        لا يوجد عميل لهذا المشروع. <a href="{% url 'projects:edit' project.pk %}" class="underline">حدد العميل</a> أولاً.
+    </div>
+    {% endif %}
+
+    {% if summary %}
+    <div class="financial-strip mb-4">
+        <div class="financial-strip-item"><div class="financial-strip-label">قيمة العقد</div><div class="financial-strip-value money">{{ summary.contract|amount }}</div></div>
+        <div class="financial-strip-item"><div class="financial-strip-label">تمت فوترته ({{ summary.pct|stringformat:".1f" }}%)</div><div class="financial-strip-value money">{{ summary.invoiced|amount }}</div></div>
+        <div class="financial-strip-item"><div class="financial-strip-label">المتبقي للفوترة</div><div class="financial-strip-value money">{{ summary.remaining|amount }}</div></div>
+    </div>
+    {% endif %}
+
+    <form method="post" class="form-card">
+        {% csrf_token %}
+        <div class="form-section">
+            {% for err in form.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}
+            <p class="text-sm text-gray-600 mb-3">
+                أدخل نسبة الإنجاز <strong>التراكمية</strong> (كل ما أُنجز منذ بداية المشروع). مبلغ المستخلص =
+                قيمة العقد × النسبة − ما تمت فوترته سابقاً. يُنشأ كفاتورة عميل مسودة.
+            </p>
+            <div class="form-grid">
+                {% for field in form %}
+                <div class="form-group">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}<p class="form-error">{{ field.errors.0 }}</p>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% if summary %}
+            <p class="mt-3 text-sm">مبلغ هذا المستخلص: <strong class="money" id="progress-amount">—</strong></p>
+            {% endif %}
+        </div>
+        <div class="form-actions">
+            <a href="{% url 'projects:detail' project.pk %}" class="btn btn-secondary">إلغاء</a>
+            <button type="submit" class="btn btn-primary" {% if not summary or not project.customer %}disabled{% endif %}>إنشاء المستخلص</button>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if summary %}
+<script>
+(function () {
+    var pct = document.querySelector('[data-progress-pct]');
+    var out = document.getElementById('progress-amount');
+    var contract = {{ summary.contract|money_input }};
+    var invoiced = {{ summary.invoiced|money_input }};
+    var decimals = {{ money_decimals|default:0 }};
+    function show() {
+        var p = parseFloat(String(pct.value).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }));
+        if (isNaN(p)) { out.textContent = '—'; return; }
+        var amount = contract * p / 100 - invoiced;
+        out.textContent = amount > 0
+            ? amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+            : 'لا شيء - النسبة أقل من أو تساوي ما تمت فوترته';
+    }
+    pct.addEventListener('input', show);
+    show();
+})();
+</script>
+{% endif %}
+{% endblock %}

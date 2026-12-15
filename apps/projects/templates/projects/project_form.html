@@ -42,9 +42,16 @@
                 {{ form.end_date }}
             </div>
 
-            <div class="col-span-2">
+            <div>
+                <label for="id_contract_value" class="form-label">{{ form.contract_value.label }}</label>
+                {{ form.contract_value }}
+                <p class="text-xs text-gray-500 mt-1">{{ form.contract_value.help_text }}</p>
+            </div>
+
+            <div>
                 <label for="id_budget" class="form-label">{{ form.budget.label }}</label>
                 {{ form.budget }}
+                <p class="text-xs text-gray-500 mt-1">التكلفة المتوقعة - يظهر تنبيه عند صرف 80% منها</p>
             </div>
 
             <div class="col-span-2">

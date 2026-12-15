@@ -26,4 +26,5 @@ urlpatterns = [
     path('funding/<int:pk>/post/', views.funding_post, name='funding_post'),
     path('funding/<int:pk>/cancel/', views.funding_cancel, name='funding_cancel'),
     path('cashbox/', views.cashbox, name='cashbox'),
+    path('cashbox/count/', views.cash_count_create, name='cash_count_create'),
 ]

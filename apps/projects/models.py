@@ -42,6 +42,10 @@ class Project(AuditMixin, models.Model):
         null=True,
         blank=True,
     )
+    contract_value = models.DecimalField(
+        'قيمة العقد', max_digits=18, decimal_places=2, null=True, blank=True,
+        help_text='قيمة العقد مع العميل - تُحسب منها المستخلصات بنسبة الإنجاز',
+    )
     description = models.TextField('الوصف', blank=True)
 
     history = HistoricalRecords()

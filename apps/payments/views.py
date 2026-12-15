@@ -3,12 +3,15 @@ Views for payments app.
 """
 from apps.core.navigation import project_from_query, redirect_next
 from decimal import Decimal
+from urllib.parse import urlencode
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db.models import Q, Sum
 from django.core.paginator import Paginator
 from django.utils import timezone
+from django.urls import reverse
+from django.views.decorators.http import require_POST
 from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.permissions import NOT_YOUR_DRAFT, can_edit_document, can_post_document, posting_permission_required
@@ -16,13 +19,13 @@ from apps.accounting.posting import PostingError
 from apps.core.models import Attachment
 from apps.core.attachments import attach_from_request
 from apps.invoicing.models import Invoice, Bill
-from apps.core.money import parse_money
+from apps.core.money import format_money, parse_money
 
 from .services import allocate_payment, warn_negative_cash
 from apps.dashboard.review import resolve_rejections
 from apps.accounting.models import Account
-from .models import OwnerFunding, Payment, PaymentAllocation
-from .forms import CashboxFilterForm, OwnerFundingForm, PaymentForm
+from .models import CashCount, OwnerFunding, Payment, PaymentAllocation
+from .forms import CashboxFilterForm, CashCountForm, OwnerFundingForm, PaymentForm
 
 
 def _save_attachments(request, model_class, object_id):
@@ -487,10 +490,40 @@ def cashbox(request):
             total_out += line.credit
             rows.append({'line': line, 'balance': balance, 'negative': balance < 0})
     closing = opening + total_in - total_out
+    counts = list(CashCount.objects.filter(account=account).select_related('created_by')[:10]) if account else []
+    count_form = CashCountForm(initial={'account': account, 'date': today}) if can_post_document(request.user) else None
     return render(request, 'payments/cashbox.html', {
+        'counts': counts, 'count_form': count_form,
         'form': form, 'account': account, 'rows': rows,
         'opening': opening, 'closing': closing, 'total_in': total_in, 'total_out': total_out,
         'date_from': date_from, 'date_to': date_to,
         'balances': _balances(),
         'can_fund': can_post_document(request.user),
     })
+
+
+@login_required
+@posting_permission_required
+@require_POST
+def cash_count_create(request):
+    """Record a cash count / bank statement balance and show the difference."""
+    form = CashCountForm(request.POST)
+    if form.is_valid():
+        count = form.save(commit=False)
+        count.created_by = count.updated_by = request.user
+        count.save()
+        diff = count.difference
+        if diff == 0:
+            messages.success(request, f'مطابق: رصيد {count.account.name} في الدفاتر يساوي الرصيد الفعلي')
+        else:
+            word = 'زيادة' if diff > 0 else 'نقص'
+            messages.warning(
+                request,
+                f'{word} {format_money(abs(diff))} في {count.account.name}: الفعلي {format_money(count.counted_amount)} '
+                f'والدفاتر {format_money(count.book_balance)} بتاريخ {count.date:%Y-%m-%d}. '
+                'ابحث عن مستند لم يُسجّل أو لم يُرحّل، أو سجّل قيد تسوية.')
+    else:
+        messages.error(request, 'تعذّر حفظ المطابقة: ' + '; '.join(
+            f'{form.fields[f].label if f in form.fields else ""} {", ".join(e)}' for f, e in form.errors.items()))
+    account = Account.objects.filter(pk=request.POST.get('account')).first()
+    return redirect(reverse('payments:cashbox') + '?' + urlencode({'account': account.code if account else '1000'}))

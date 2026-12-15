@@ -52,6 +52,30 @@ def locked_document(method):
     return wrapper
 
 
+def lock_date():
+    """Last closed day (CompanySettings.lock_date) or None. Read fresh: posting must not use a stale value."""
+    from apps.core.models import CompanySettings
+    return CompanySettings.objects.filter(pk=1).values_list('lock_date', flat=True).first()
+
+
+def check_period_open(on_date):
+    """PostingError when on_date falls in a closed (locked) period."""
+    closed = lock_date()
+    if closed and on_date and on_date <= closed:
+        raise PostingError(
+            f'الفترة مقفلة: لا يمكن الترحيل بتاريخ {on_date:%Y-%m-%d} - الحسابات مقفلة حتى {closed:%Y-%m-%d}. '
+            'غيّر تاريخ المستند أو اطلب من المدير فتح الفترة.')
+
+
+def first_open_date(on_date):
+    """on_date, or the day after the lock date when on_date is in a closed period."""
+    from datetime import timedelta
+    closed = lock_date()
+    if closed and on_date <= closed:
+        return closed + timedelta(days=1)
+    return on_date
+
+
 def create_journal_entry(
     journal: Journal,
     date,
@@ -112,6 +136,8 @@ def create_journal_entry(
 
     if total_debit == 0:
         raise PostingError('مجموع القيد لا يمكن أن يكون صفراً')
+
+    check_period_open(date)
 
     with transaction.atomic():
         # Create entry
@@ -193,6 +219,8 @@ def post_entry(entry: JournalEntry, user=None) -> None:
     if entry.lines.count() < 2:
         raise PostingError('القيد يجب أن يحتوي على سطرين على الأقل')
 
+    check_period_open(entry.date)
+
     entry.is_posted = True
     entry.posted_at = timezone.now()
     entry.posted_by = user
@@ -215,6 +243,10 @@ def reverse_entry(entry: JournalEntry, date, user=None, memo: str = '') -> Journ
     Raises:
         PostingError: If entry is not posted or already reversed
     """
+    # A document from a closed month is reversed in the first open day:
+    # the closed month's figures stay as they were reported.
+    date = first_open_date(date)
+
     with transaction.atomic():
         # Lock the original so two concurrent reversals can't both succeed.
         locked = JournalEntry.objects.select_for_update().get(pk=entry.pk)

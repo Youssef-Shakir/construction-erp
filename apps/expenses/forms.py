@@ -319,9 +319,12 @@ class BulkExpenseHeaderForm(forms.Form):
     advance = forms.ModelChoiceField(queryset=CashAdvance.objects.none(), required=False, label='السلفة',
                                      widget=forms.Select(attrs={'class': 'form-select'}))
     confirm_duplicate = forms.BooleanField(required=False, label='الحفظ رغم التكرار')
+    post_now = forms.BooleanField(required=False, label='ترحيل مباشرة (بدون المرور على المراجعة)')
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, can_post=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if not can_post:
+            del self.fields['post_now']
         self.fields['project'].queryset = selectable_projects(self)
         self.fields['advance'].queryset = CashAdvance.objects.filter(status='posted').select_related('recipient', 'project')
 

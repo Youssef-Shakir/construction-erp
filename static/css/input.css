@@ -279,6 +279,8 @@
   }
 
   /* Money display - always LTR */
+  .sidebar-brand { display: flex; align-items: center; @apply gap-3 px-4 py-4 border-b border-gray-700; }
+  .sidebar-brand-logo { @apply w-9 h-9 rounded bg-white shrink-0 object-contain; }
   .money {
     @apply tabular-nums text-left;
     direction: ltr;
@@ -540,5 +542,9 @@
 .import-preview .form-input, .import-preview .form-select { min-width: 9rem; height: 28px; font-size: 13px; }
 .import-preview tr.row-muted td { color: #6b7280; background: #f9fafb; }
 .import-preview tr.row-error td { background: #fef2f2; }
+.bulk-table tr.row-error td, .bulk-table tr.bulk-error td { background: #fef2f2; }
+.bulk-table td { padding-top: 2px; padding-bottom: 2px; }
+.bulk-table .form-input, .bulk-table .form-select { min-width: 0; }
+.btn-icon { display: inline-flex; align-items: center; justify-content: center; @apply w-7 h-7 rounded text-gray-400 hover:text-red-600 hover:bg-red-50; }
 .import-preview tr.row-warning td { background: #fffbeb; }
 .input-flag { border-color: #d97706; }

@@ -6,7 +6,7 @@ from decimal import Decimal
 from django import forms
 from .models import CASH_BANK_CODES, OwnerFunding, Payment, PaymentAllocation
 from apps.core.models import Partner
-from apps.core.forms import MoneyField, enable_quick_create
+from apps.core.forms import MoneyInput, MoneyField, enable_quick_create
 from apps.accounting.models import Account
 
 
@@ -21,7 +21,7 @@ class PaymentForm(forms.ModelForm):
             'partner': forms.Select(attrs={'class': 'form-select'}),
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'account': forms.Select(attrs={'class': 'form-select'}),
-            'amount': forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01', 'min': '0.01'}),
+            'amount': MoneyInput(),
             'reference': forms.TextInput(attrs={'class': 'form-input'}),
             'memo': forms.Textarea(attrs={'class': 'form-input', 'rows': 2}),
         }
@@ -61,7 +61,7 @@ class PaymentAllocationForm(forms.Form):
         max_digits=18,
         decimal_places=2,
         min_value=0,
-        widget=forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01'})
+        widget=MoneyInput()
     )
 
 

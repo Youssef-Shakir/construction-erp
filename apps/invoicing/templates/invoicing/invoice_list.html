@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}فواتير العملاء{% endblock %}
 {% block page_title %}فواتير العملاء{% endblock %}
@@ -56,9 +57,9 @@
                             {{ invoice.project.code }}
                         </a>
                     </td>
-                    <td class="money">{{ invoice.amount }}</td>
+                    <td class="money">{{ invoice.amount|amount }}</td>
                     <td class="money {% if invoice.amount_remaining > 0 %}text-orange-600{% else %}text-green-600{% endif %}">
-                        {{ invoice.amount_remaining }}
+                        {{ invoice.amount_remaining|amount }}
                     </td>
                     <td class="{% if invoice.is_overdue %}text-red-600{% endif %}">
                         {{ invoice.due_date|date:"Y-m-d" }}

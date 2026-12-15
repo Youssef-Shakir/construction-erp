@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ title }}{% endblock %}
 {% block page_title %}{{ title }}{% endblock %}
@@ -33,7 +34,7 @@
                 {% for d in form.duplicates %}
                 <li>
                     <a href="{% url 'expenses:detail' d.pk %}" target="_blank" class="text-primary-600 hover:underline font-mono">{{ d.expense_number }}</a>
-                    — {{ d.date|date:"Y-m-d" }} — <span class="money">{{ d.amount }}</span>
+                    — {{ d.date|date:"Y-m-d" }} — <span class="money">{{ d.amount|amount }}</span>
                     {% if d.project %}— {{ d.project.code }}{% endif %} — {{ d.get_status_display }}
                 </li>
                 {% endfor %}

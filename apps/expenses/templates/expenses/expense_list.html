@@ -39,6 +39,7 @@
         </form>
         <div class="page-actions">
             <a href="?{{ export_query }}{% if export_query %}&{% endif %}export=xlsx" class="btn btn-secondary btn-sm">تصدير Excel</a>
+            <a href="{% url 'expenses:bulk' %}" class="btn btn-secondary btn-sm">إدخال متعدد</a>
             <a href="{% url 'expenses:import' %}" class="btn btn-secondary btn-sm">استيراد</a>
             <a href="{% url 'expenses:split' %}" class="btn btn-secondary btn-sm">توزيع على مشاريع</a>
             <a href="{% url 'expenses:create' %}" class="btn btn-primary btn-sm">+ مصروف جديد</a>

@@ -14,7 +14,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden, HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
@@ -24,6 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.permissions import can_upload_attachments
 from .attachments import ALLOWED_EXTENSIONS, prepare_files, store_attachments
+from .branding import ICON_SIZES, brand, icon_png
 
 APP_NAME = 'نظام المحاسبة - المقاولات'
 SHORT_NAME = 'المحاسبة'
@@ -52,13 +53,39 @@ def _assets_version():
     return digest.hexdigest()[:12]
 
 
+def brand_icon_url(size):
+    """URL of the company-logo icon (falls back to the bundled one)."""
+    return reverse('brand_icon', args=[size]) + '?v=' + brand()['version']
+
+
+@require_GET
+def brand_icon(request, size):
+    """
+    The company logo as a square PNG (favicon / home-screen / app icon).
+    Public: the browser asks for the favicon on the login page too, and a
+    logo is not confidential.
+    """
+    if size not in ICON_SIZES:
+        raise Http404
+    png = icon_png(size)
+    if png is None:
+        return HttpResponseRedirect(static(ICON_SIZES[size]))
+    response = HttpResponse(png, content_type='image/png')
+    # URLs carry ?v=<logo version>: a new upload gets a new URL
+    response['Cache-Control'] = 'public, max-age=604800' if request.GET.get('v') else 'no-cache'
+    return response
+
+
 @require_GET
 @cache_control(max_age=3600)
 def manifest(request):
+    info = brand()
+    company_icons = info['has_logo']
+    icon192 = brand_icon_url(192) if company_icons else static('pwa/icon-192.png')
     data = {
         'id': '/',
-        'name': APP_NAME,
-        'short_name': SHORT_NAME,
+        'name': f"{info['name']} - المحاسبة" if company_icons else APP_NAME,
+        'short_name': info['name'][:12] if company_icons else SHORT_NAME,
         'description': 'محاسبة ومتابعة مشاريع المقاولات',
         'lang': 'ar',
         'dir': 'rtl',
@@ -68,17 +95,20 @@ def manifest(request):
         'background_color': '#f9fafb',
         'theme_color': THEME_COLOR,
         'icons': [
+            {'src': brand_icon_url(192), 'sizes': '192x192', 'type': 'image/png'},
+            {'src': brand_icon_url(512), 'sizes': '512x512', 'type': 'image/png'},
+        ] if company_icons else [
             {'src': static('pwa/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'},
             {'src': static('pwa/icon-512.png'), 'sizes': '512x512', 'type': 'image/png'},
             {'src': static('pwa/icon-maskable-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
         ],
         'shortcuts': [
             {'name': 'مسح مستند', 'url': reverse('core:scan_inbox'),
-             'icons': [{'src': static('pwa/icon-192.png'), 'sizes': '192x192'}]},
+             'icons': [{'src': icon192, 'sizes': '192x192'}]},
             {'name': 'مصروف جديد', 'url': reverse('expenses:create'),
-             'icons': [{'src': static('pwa/icon-192.png'), 'sizes': '192x192'}]},
+             'icons': [{'src': icon192, 'sizes': '192x192'}]},
             {'name': 'فاتورة جديدة', 'url': reverse('invoicing:create'),
-             'icons': [{'src': static('pwa/icon-192.png'), 'sizes': '192x192'}]},
+             'icons': [{'src': icon192, 'sizes': '192x192'}]},
         ],
         # Android: "Share" a photo/PDF from any app -> Scan inbox
         'share_target': {

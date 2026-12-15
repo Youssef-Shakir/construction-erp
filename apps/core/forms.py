@@ -17,6 +17,13 @@ class MoneyInput(forms.TextInput):
         base.update(attrs or {})
         super().__init__(base)
 
+    def value_from_datadict(self, data, files, name):
+        # '1,500,000' / Arabic-Indic digits -> '1500000', so a plain
+        # DecimalField works with this widget too (not only MoneyField).
+        from .money import parse_money
+        value = super().value_from_datadict(data, files, name)
+        return parse_money(value) if isinstance(value, str) else value
+
     def format_value(self, value):
         from .money import format_money
         if value is None or value == '':

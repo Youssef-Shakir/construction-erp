@@ -6,7 +6,10 @@
 <div class="w-full max-w-md">
     <div class="panel p-8">
         <div class="text-center mb-8">
-            <h1 class="text-2xl font-bold text-gray-900">نظام المحاسبة</h1>
+            {% if brand.has_logo %}
+            <img src="{% url 'brand_icon' 192 %}?v={{ brand.version }}" alt="" class="w-20 h-20 mx-auto mb-3 rounded" width="80" height="80">
+            {% endif %}
+            <h1 class="text-2xl font-bold text-gray-900">{{ brand.name }}</h1>
             <p class="text-sm text-gray-500 mt-2">إدارة المشاريع والحسابات</p>
         </div>
 

@@ -10,6 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 
 from apps.accounting.posting import PostingError
+from apps.core.money import format_money
 from .models import Payment, PaymentAllocation
 
 
@@ -54,10 +55,10 @@ def allocate_payment(payment: Payment, document, amount: Decimal) -> PaymentAllo
             raise PostingError('المستند يخص شريكاً مختلفاً عن شريك الدفعة')
 
         if amount > payment.unallocated_amount:
-            raise PostingError(f'المبلغ يتجاوز غير المخصص من الدفعة ({payment.unallocated_amount})')
+            raise PostingError(f'المبلغ يتجاوز غير المخصص من الدفعة ({format_money(payment.unallocated_amount)})')
 
         if amount > document.amount_remaining:
-            raise PostingError(f'المبلغ يتجاوز المتبقي في المستند ({document.amount_remaining})')
+            raise PostingError(f'المبلغ يتجاوز المتبقي في المستند ({format_money(document.amount_remaining)})')
 
         return PaymentAllocation.objects.create(
             payment=payment,

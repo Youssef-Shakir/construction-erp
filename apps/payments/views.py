@@ -16,6 +16,8 @@ from apps.accounting.posting import PostingError
 from apps.core.models import Attachment
 from apps.core.attachments import attach_from_request
 from apps.invoicing.models import Invoice, Bill
+from apps.core.money import parse_money
+
 from .services import allocate_payment, warn_negative_cash
 from apps.dashboard.review import resolve_rejections
 from apps.accounting.models import Account
@@ -245,12 +247,15 @@ def payment_allocate(request, pk):
         return redirect('payments:detail', pk=pk)
 
     if request.method == 'POST':
-        doc_type = request.POST.get('doc_type')
-        doc_id = request.POST.get('doc_id')
-        amount = request.POST.get('amount')
+        # One radio "invoice:12" per row; each row has its own amount box.
+        # (Shared field names used to send the LAST row's type and amount.)
+        doc_type, _, doc_id = (request.POST.get('doc') or '').partition(':')
+        if not doc_id:  # older form / API callers
+            doc_type, doc_id = request.POST.get('doc_type'), request.POST.get('doc_id')
+        amount = request.POST.get(f'amount_{doc_type}_{doc_id}', request.POST.get('amount'))
 
         try:
-            amount = Decimal(amount)
+            amount = Decimal(parse_money(amount))
         except (ValueError, TypeError, ArithmeticError):
             messages.error(request, 'المبلغ غير صالح')
             return redirect('payments:detail', pk=pk)

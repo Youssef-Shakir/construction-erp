@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ batch.batch_number }}{% endblock %}
 {% block page_title %}مستند مصاريف: {{ batch.batch_number }}{% endblock %}
@@ -54,7 +55,7 @@
             </div>
             <div>
                 <dt class="text-xs text-gray-500">إجمالي المستند ({{ lines.count }} فقرة)</dt>
-                <dd class="font-semibold money">{{ batch.total_amount }}</dd>
+                <dd class="font-semibold money">{{ batch.total_amount|amount }}</dd>
             </div>
         </dl>
         {% if batch.memo %}
@@ -109,14 +110,14 @@
                             <td>{{ line.account.name }}</td>
                             <td class="max-w-xs truncate">{{ line.description }}</td>
                             <td class="font-mono text-xs">{{ line.receipt_number|default:"—" }}</td>
-                            <td class="money">{{ line.amount }}</td>
+                            <td class="money">{{ line.amount|amount }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
                     <tfoot>
                         <tr class="font-semibold">
                             <td colspan="6" class="text-left">الإجمالي</td>
-                            <td class="money">{{ batch.total_amount }}</td>
+                            <td class="money">{{ batch.total_amount|amount }}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -150,8 +151,8 @@
                         <tr>
                             <td>{{ jline.account.code }} - {{ jline.account.name }}</td>
                             <td>{{ jline.project.name|default:"—" }}</td>
-                            <td class="money">{% if jline.debit > 0 %}{{ jline.debit }}{% endif %}</td>
-                            <td class="money">{% if jline.credit > 0 %}{{ jline.credit }}{% endif %}</td>
+                            <td class="money">{% if jline.debit > 0 %}{{ jline.debit|amount }}{% endif %}</td>
+                            <td class="money">{% if jline.credit > 0 %}{{ jline.credit|amount }}{% endif %}</td>
                         </tr>
                         {% endfor %}
                     </tbody>

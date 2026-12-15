@@ -12,6 +12,7 @@ urlpatterns = [
     path('new/', views.expense_create, name='create'),
     path('import/', views.expense_import, name='import'),
     path('split/', views.expense_split, name='split'),
+    path('bulk/', views.expense_bulk, name='bulk'),
     path('<int:pk>/transfer/', views.expense_transfer, name='transfer'),
     path('<int:pk>/', views.expense_detail, name='detail'),
     path('<int:pk>/edit/', views.expense_edit, name='edit'),

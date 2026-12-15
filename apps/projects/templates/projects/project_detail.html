@@ -45,23 +45,23 @@
 <div class="financial-strip mb-6">
     <div class="financial-strip-item">
         <div class="financial-strip-label">الإيرادات</div>
-        <div class="financial-strip-value text-green-600 money">{{ project.total_revenue }}</div>
+        <div class="financial-strip-value text-green-600 money">{{ project.total_revenue|amount }}</div>
     </div>
     <div class="financial-strip-item">
         <div class="financial-strip-label">المصروفات</div>
-        <div class="financial-strip-value text-red-600 money">{{ project.total_expenses }}</div>
+        <div class="financial-strip-value text-red-600 money">{{ project.total_expenses|amount }}</div>
     </div>
     <div class="financial-strip-item">
         <div class="financial-strip-label">الفواتير</div>
-        <div class="financial-strip-value text-red-600 money">{{ project.total_bills }}</div>
+        <div class="financial-strip-value text-red-600 money">{{ project.total_bills|amount }}</div>
     </div>
     <div class="financial-strip-item">
         <div class="financial-strip-label">الهامش</div>
-        <div class="financial-strip-value {% if project.gross_margin >= 0 %}text-green-600{% else %}text-red-600{% endif %} money">{{ project.gross_margin }}</div>
+        <div class="financial-strip-value {% if project.gross_margin >= 0 %}text-green-600{% else %}text-red-600{% endif %} money">{{ project.gross_margin|amount }}</div>
     </div>
     <div class="financial-strip-item">
         <div class="financial-strip-label">المستحقات</div>
-        <div class="financial-strip-value text-blue-600 money">{{ project.total_receivables }}</div>
+        <div class="financial-strip-value text-blue-600 money">{{ project.total_receivables|amount }}</div>
     </div>
     <div class="financial-strip-item">
         <div class="financial-strip-label">السلف المفتوحة</div>
@@ -84,7 +84,7 @@
         </div>
         <div>
             <dt class="text-xs text-gray-500">الميزانية</dt>
-            <dd class="money">{{ project.budget|default:"-" }}</dd>
+            <dd class="money">{% if project.budget %}{{ project.budget|amount }}{% else %}-{% endif %}</dd>
         </div>
         <div>
             <dt class="text-xs text-gray-500">تاريخ الإنشاء</dt>
@@ -175,8 +175,8 @@
                     <td><a href="{% url 'invoicing:detail' inv.pk %}" class="text-primary-600 hover:underline font-mono">{{ inv.invoice_number }}</a></td>
                     <td>{{ inv.date|date:"Y-m-d" }}</td>
                     <td>{{ inv.customer.name }}</td>
-                    <td class="money">{{ inv.amount }}</td>
-                    <td class="money {% if inv.amount_remaining > 0 %}text-orange-600{% endif %}">{{ inv.amount_remaining }}</td>
+                    <td class="money">{{ inv.amount|amount }}</td>
+                    <td class="money {% if inv.amount_remaining > 0 %}text-orange-600{% endif %}">{{ inv.amount_remaining|amount }}</td>
                     <td>
                         {% if inv.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>
                         {% elif inv.status == 'draft' %}<span class="badge badge-draft">مسودة</span>
@@ -214,8 +214,8 @@
                     <td>{{ bill.date|date:"Y-m-d" }}</td>
                     <td>{{ bill.supplier.name }}</td>
                     <td>{{ bill.account.name }}</td>
-                    <td class="money">{{ bill.amount }}</td>
-                    <td class="money {% if bill.amount_remaining > 0 %}text-orange-600{% endif %}">{{ bill.amount_remaining }}</td>
+                    <td class="money">{{ bill.amount|amount }}</td>
+                    <td class="money {% if bill.amount_remaining > 0 %}text-orange-600{% endif %}">{{ bill.amount_remaining|amount }}</td>
                     <td>
                         {% if bill.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>
                         {% elif bill.status == 'draft' %}<span class="badge badge-draft">مسودة</span>
@@ -234,6 +234,7 @@
     <div id="tab-expenses" class="tab-content p-4">
         <div class="mb-3 page-actions">
             <a href="{% url 'expenses:create' %}{{ add_query }}" class="btn btn-secondary btn-sm">+ مصروف</a>
+            <a href="{% url 'expenses:bulk' %}?project={{ project.pk }}&next={{ request.get_full_path|urlencode }}" class="btn btn-secondary btn-sm">إدخال مصاريف متعددة</a>
             <a href="{% url 'expenses:import' %}?project={{ project.pk }}" class="btn btn-secondary btn-sm">استيراد من Excel</a>
             <a href="{% url 'expenses:list' %}?project={{ project.pk }}" class="btn btn-secondary btn-sm">فتح في قائمة المصروفات</a>
         </div>
@@ -294,8 +295,8 @@
                     <td><a href="{% url 'advances:detail' adv.pk %}" class="text-primary-600 hover:underline font-mono">{{ adv.advance_number }}</a></td>
                     <td>{{ adv.date|date:"Y-m-d" }}</td>
                     <td>{{ adv.recipient.name }}</td>
-                    <td class="money">{{ adv.amount }}</td>
-                    <td class="money {% if adv.remaining > 0 %}text-orange-600{% endif %}">{{ adv.remaining }}</td>
+                    <td class="money">{{ adv.amount|amount }}</td>
+                    <td class="money {% if adv.remaining > 0 %}text-orange-600{% endif %}">{{ adv.remaining|amount }}</td>
                     <td>
                         {% if adv.status == 'posted' %}<span class="badge badge-posted">مرحّل</span>
                         {% elif adv.status == 'closed' %}<span class="badge badge-closed">مغلق</span>

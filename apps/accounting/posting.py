@@ -15,6 +15,7 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 
 from .models import Journal, JournalEntry, JournalLine, Account
+from apps.core.money import format_money
 
 
 class PostingError(Exception):
@@ -106,7 +107,7 @@ def create_journal_entry(
     # Validate balance
     if total_debit != total_credit:
         raise PostingError(
-            f'القيد غير متوازن: مدين {total_debit} != دائن {total_credit}'
+            f'القيد غير متوازن: مدين {format_money(total_debit)} != دائن {format_money(total_credit)}'
         )
 
     if total_debit == 0:

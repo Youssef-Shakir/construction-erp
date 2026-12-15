@@ -175,5 +175,17 @@
       e.detail.isError = false;
     }
   });
+  // The mouse wheel must never change a number: scrolling the page over a
+  // focused <input type=number> used to step its value (amounts, percents).
+  document.addEventListener('wheel', function (e) {
+    var el = document.activeElement;
+    if (el && el.type === 'number' && el === e.target) el.blur();
+  }, { passive: true });
+  // Arrow keys likewise step number inputs; amounts are typed, not nudged.
+  document.addEventListener('keydown', function (e) {
+    var el = e.target;
+    if (el && el.type === 'number' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) e.preventDefault();
+  });
+
   window.ERPForms = { init: init, group: group };
 })();

@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% load erp_extras %}
+
+{% block title %}إدخال مصاريف متعددة{% endblock %}
+{% block page_title %}إدخال مصاريف متعددة دفعة واحدة{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb">
+    <a href="{% url 'dashboard:home' %}">الرئيسية</a>
+    <span class="separator">/</span>
+    <a href="{% url 'expenses:list' %}">المصروفات</a>
+    <span class="separator">/</span>
+    <span class="current">إدخال متعدد</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl">
+    <p class="text-sm text-gray-600 mb-3">
+        سطر لكل وصل. الأسطر الفارغة تُتجاهل، والسطر بدون تاريخ يأخذ التاريخ الافتراضي.
+        كل سطر يُحفظ كمصروف <strong>مسودة</strong> ويُرحّل لاحقاً من "بانتظار الترحيل".
+        <span class="text-gray-500">Enter في خانة المبلغ ينقل للسطر التالي ويضيف سطراً عند الحاجة.</span>
+    </p>
+
+    <form method="post" class="form-card" id="bulk-form">
+        {% csrf_token %}
+        <div class="form-section">
+            {% for err in header.non_field_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}
+            {% for err in rows.non_form_errors %}<div class="notice notice-error mb-3">{{ err }}</div>{% endfor %}
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="{{ header.project.id_for_label }}">المشروع</label>
+                    {{ header.project }}{% if header.project.errors %}<p class="form-error">{{ header.project.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ header.date.id_for_label }}">التاريخ الافتراضي <span class="text-red-500">*</span></label>
+                    {{ header.date }}{% if header.date.errors %}<p class="form-error">{{ header.date.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="{{ header.paid_from.id_for_label }}">دُفعت من</label>
+                    {{ header.paid_from }}
+                </div>
+                <div class="form-group" data-advance-group>
+                    <label class="form-label" for="{{ header.advance.id_for_label }}">السلفة</label>
+                    {{ header.advance }}{% if header.advance.errors %}<p class="form-error">{{ header.advance.errors.0 }}</p>{% endif %}
+                </div>
+            </div>
+            {% if duplicates %}
+            <label class="inline-flex items-center gap-2 mt-3 text-sm text-orange-700">
+                {{ header.confirm_duplicate }} {{ header.confirm_duplicate.label }}
+            </label>
+            {% endif %}
+        </div>
+
+        <div class="form-section">
+            {{ rows.management_form }}
+            <div class="table-scroll">
+                <table class="data-table bulk-table">
+                    <thead>
+                        <tr>
+                            <th class="w-10">#</th>
+                            <th class="w-36">التاريخ</th>
+                            <th class="w-28">رقم الوصل</th>
+                            <th>الوصف</th>
+                            <th class="w-64">الحساب</th>
+                            <th class="w-36 text-left">المبلغ</th>
+                            <th class="w-10"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="bulk-rows">
+                        {% for f in rows %}
+                        <tr class="bulk-row{% if f.errors %} row-error{% endif %}">
+                            <td class="text-gray-400 text-xs" data-row-no>{{ forloop.counter }}</td>
+                            <td>{{ f.date }}</td>
+                            <td>{{ f.receipt_number }}</td>
+                            <td>{{ f.description }}</td>
+                            <td>{{ f.account }}</td>
+                            <td>{{ f.amount }}</td>
+                            <td class="text-center"><button type="button" class="btn-icon" data-clear-row title="مسح السطر" aria-label="مسح السطر">×</button></td>
+                        </tr>
+                        {% if f.errors %}
+                        <tr class="bulk-error"><td></td><td colspan="6" class="text-xs text-red-600">
+                            {% for field in f %}{% for e in field.errors %}{{ field.label }}: {{ e }} {% endfor %}{% endfor %}
+                            {% for e in f.non_field_errors %}{{ e }} {% endfor %}
+                        </td></tr>
+                        {% endif %}
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="5" class="text-left font-semibold">المجموع (<span id="bulk-count">0</span> سطر)</td>
+                            <td class="money font-semibold" id="bulk-total">0</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            {% if duplicates %}
+            <ul class="text-xs text-orange-700 mt-2 space-y-1">
+                {% for row_no, reason in duplicates.items %}<li>السطر {{ row_no }}: {{ reason }}</li>{% endfor %}
+            </ul>
+            {% endif %}
+            <button type="button" id="bulk-add" class="btn btn-secondary btn-sm mt-3">+ إضافة سطر</button>
+            <button type="button" id="bulk-add5" class="btn btn-secondary btn-sm mt-3">+ ٥ أسطر</button>
+
+            <table class="hidden"><tbody id="bulk-template">
+                <tr class="bulk-row">
+                    <td class="text-gray-400 text-xs" data-row-no></td>
+                    <td>{{ rows.empty_form.date }}</td>
+                    <td>{{ rows.empty_form.receipt_number }}</td>
+                    <td>{{ rows.empty_form.description }}</td>
+                    <td>{{ rows.empty_form.account }}</td>
+                    <td>{{ rows.empty_form.amount }}</td>
+                    <td class="text-center"><button type="button" class="btn-icon" data-clear-row title="مسح السطر" aria-label="مسح السطر">×</button></td>
+                </tr>
+            </tbody></table>
+        </div>
+
+        <div class="form-actions">
+            <a href="{{ cancel_url|default:'/expenses/' }}" class="btn btn-secondary">إلغاء</a>
+            <button type="submit" class="btn btn-primary">حفظ كمسودات</button>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var body = document.getElementById('bulk-rows');
+    var total = document.getElementById('id_rows-TOTAL_FORMS');
+    var maxRows = {{ max_rows }};
+    var tpl = document.getElementById('bulk-template');
+    var decimals = {{ money_decimals|default:0 }};
+    if (!body || !total || !tpl) return;
+
+    function number(text) {
+        var latin = String(text || '').replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+        var n = parseFloat(latin.replace(/[^\d.]/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function renumber() {
+        var n = 0;
+        body.querySelectorAll('.bulk-row [data-row-no]').forEach(function (td) { td.textContent = ++n; });
+    }
+
+    function refresh() {
+        var sum = 0, count = 0;
+        body.querySelectorAll('input[name$="-amount"]').forEach(function (input) {
+            var v = number(input.value);
+            if (v > 0) { sum += v; count++; }
+        });
+        document.getElementById('bulk-total').textContent =
+            sum.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        document.getElementById('bulk-count').textContent = count;
+    }
+
+    // A new row copies the date and account of the row above, so a run of
+    // similar receipts needs little typing.
+    function addRow(focus) {
+        var index = parseInt(total.value, 10);
+        if (index >= maxRows) return null;
+        var holder = document.createElement('tbody');
+        holder.innerHTML = tpl.innerHTML.replace(/__prefix__/g, index);
+        var row = holder.querySelector('.bulk-row');
+        var rows = body.querySelectorAll('.bulk-row');
+        var prev = rows[rows.length - 1];
+        if (prev) {
+            var prevAccount = prev.querySelector('select[name$="-account"]');
+            var prevDate = prev.querySelector('input[name$="-date"]');
+            if (prevAccount) row.querySelector('select[name$="-account"]').value = prevAccount.value;
+            if (prevDate && prevDate.value) row.querySelector('input[name$="-date"]').value = prevDate.value;
+        }
+        body.appendChild(row);
+        total.value = index + 1;
+        if (window.ERPForms) window.ERPForms.init(row);
+        renumber();
+        if (focus) row.querySelector('input[name$="-receipt_number"]').focus();
+        return row;
+    }
+
+    document.getElementById('bulk-add').addEventListener('click', function () { addRow(true); });
+    document.getElementById('bulk-add5').addEventListener('click', function () {
+        for (var i = 0; i < 5; i++) addRow(false);
+    });
+
+    body.addEventListener('input', refresh);
+    body.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-clear-row]');
+        if (!btn) return;
+        btn.closest('.bulk-row').querySelectorAll('input, select').forEach(function (el) { el.value = ''; });
+        refresh();
+    });
+    // Enter in an amount box: go to the next row (adding one on the last row)
+    body.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || !e.target.matches('input[name$="-amount"]')) return;
+        e.preventDefault();
+        var row = e.target.closest('.bulk-row');
+        var next = row.nextElementSibling;
+        while (next && !next.classList.contains('bulk-row')) next = next.nextElementSibling;
+        if (!next) next = addRow(false);
+        if (next) next.querySelector('input[name$="-receipt_number"]').focus();
+    });
+
+    refresh();
+})();
+</script>
+{% endblock %}

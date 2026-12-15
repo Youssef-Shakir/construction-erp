@@ -6,14 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#2563eb">
     <link rel="manifest" href="{% url 'pwa_manifest' %}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'pwa/favicon-32.png' %}">
-    <link rel="apple-touch-icon" href="{% static 'pwa/apple-touch-icon.png' %}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{% url 'brand_icon' 32 %}?v={{ brand.version }}">
+    <link rel="apple-touch-icon" href="{% url 'brand_icon' 180 %}?v={{ brand.version }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="المحاسبة">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <title>{% block title %}{% endblock %} | نظام المحاسبة</title>
+    <title>{% block title %}{% endblock %} | {{ brand.name }}</title>
     <link rel="stylesheet" href="{% static 'css/output.css' %}?v=20261129">
     {% block extra_css %}{% endblock %}
 </head>
@@ -69,7 +69,7 @@
     <script src="{% static 'js/htmx.min.js' %}"></script>
     <script src="{% static 'js/uploads.js' %}"></script>
     <script src="{% static 'js/quick_create.js' %}"></script>
-    <script src="{% static 'js/forms.js' %}?v=20261204"></script>
+    <script src="{% static 'js/forms.js' %}?v=20261215"></script>
     <script src="{% static 'js/pwa.js' %}" data-sw="{% url 'pwa_sw' %}" defer></script>
 
     <!-- Keyboard shortcuts + mobile UI -->

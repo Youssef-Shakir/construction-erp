@@ -8,6 +8,10 @@ from decimal import Decimal, InvalidOperation
 
 ZERO_DECIMAL_CURRENCIES = {'IQD'}
 
+# Per-process snapshot of CompanySettings (currency, name, logo). Saving the
+# settings clears it in the process that saved; other gunicorn workers pick
+# the change up within CACHE_SECONDS.
+CACHE_SECONDS = 60
 _cache = {}
 
 
@@ -15,15 +19,25 @@ def clear_cache():
     _cache.clear()
 
 
-def money_decimals():
-    if 'decimals' not in _cache:
+def company_snapshot():
+    """{'currency', 'name', 'logo'} of the company, cached briefly."""
+    import time
+    now = time.monotonic()
+    if _cache.get('expires', 0) < now:
+        row = None
         try:
             from .models import CompanySettings
-            currency = CompanySettings.objects.filter(pk=1).values_list('currency', flat=True).first()
-        except Exception:  # no table yet (migrations) - fall back to 2
-            currency = None
-        _cache['decimals'] = 0 if (currency or '').upper() in ZERO_DECIMAL_CURRENCIES else 2
-    return _cache['decimals']
+            row = CompanySettings.objects.filter(pk=1).values('currency', 'name', 'logo').first()
+        except Exception:  # no table yet (migrations)
+            pass
+        _cache['snapshot'] = row or {'currency': '', 'name': '', 'logo': ''}
+        _cache['expires'] = now + CACHE_SECONDS
+    return _cache['snapshot']
+
+
+def money_decimals():
+    currency = company_snapshot().get('currency') or ''
+    return 0 if currency.upper() in ZERO_DECIMAL_CURRENCIES else 2
 
 
 def format_money(value, decimals=None):

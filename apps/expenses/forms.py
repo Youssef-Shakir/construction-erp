@@ -7,11 +7,12 @@ from django import forms
 from .models import Expense, ExpenseBatch, PaperReceipt
 from .services import expense_accounts, find_duplicates, grouped_account_choices
 from apps.core.models import Partner
-from apps.core.forms import MoneyField, enable_quick_create
+from apps.core.forms import MoneyInput, MoneyField, enable_quick_create
 from apps.projects.models import Project
 from apps.projects.forms import selectable_projects
 from apps.advances.models import CashAdvance
 from apps.accounting.models import Account
+from apps.core.money import format_money
 
 
 class ExpenseForm(forms.ModelForm):
@@ -153,7 +154,7 @@ class ExpenseLineForm(forms.ModelForm):
             'account': forms.Select(attrs={'class': 'form-select'}),
             'description': forms.TextInput(attrs={'class': 'form-input'}),
             'receipt_number': forms.TextInput(attrs={'class': 'form-input'}),
-            'amount': forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01', 'min': '0.01'}),
+            'amount': MoneyInput(),
         }
 
     def __init__(self, *args, **kwargs):
@@ -199,7 +200,7 @@ class PaperReceiptForm(forms.ModelForm):
         widgets = {
             'vendor_name': forms.TextInput(attrs={'class': 'form-input'}),
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
-            'amount': forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01', 'min': '0.01'}),
+            'amount': MoneyInput(),
             'description': forms.TextInput(attrs={'class': 'form-input'}),
             'received_from': forms.Select(attrs={'class': 'form-select'}),
             'notes': forms.Textarea(attrs={'class': 'form-input', 'rows': 2}),
@@ -278,7 +279,7 @@ class ExpenseSplitForm(forms.Form):
             if not advance:
                 self.add_error('advance', 'اختر السلفة')
             elif cleaned.get('total') and cleaned['total'] > advance.remaining:
-                self.add_error('total', f'المبلغ أكبر من المتبقي في السلفة ({advance.remaining})')
+                self.add_error('total', f'المبلغ أكبر من المتبقي في السلفة ({format_money(advance.remaining)})')
         self._shares = shares
         return cleaned
 
@@ -301,3 +302,87 @@ class ExpenseTransferForm(forms.Form):
         if expense is not None and expense.project_id:
             qs = qs.exclude(pk=expense.project_id)
         self.fields['project'].queryset = qs
+
+
+class BulkExpenseHeaderForm(forms.Form):
+    """
+    What all rows of a bulk entry share: project, how they were paid, and the
+    date used for rows that leave their own date empty.
+    """
+    project = forms.ModelChoiceField(queryset=Project.objects.none(), required=False, label='المشروع',
+                                     empty_label='بدون مشروع (مصاريف الشركة)',
+                                     widget=forms.Select(attrs={'class': 'form-select', 'data-searchable': ''}))
+    date = forms.DateField(label='التاريخ الافتراضي',
+                           widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'))
+    paid_from = forms.ChoiceField(choices=Expense.PAID_FROM_CHOICES, initial=Expense.PAID_FROM_CASH, label='دُفعت من',
+                                  widget=forms.Select(attrs={'class': 'form-select', 'data-paid-from': ''}))
+    advance = forms.ModelChoiceField(queryset=CashAdvance.objects.none(), required=False, label='السلفة',
+                                     widget=forms.Select(attrs={'class': 'form-select'}))
+    confirm_duplicate = forms.BooleanField(required=False, label='الحفظ رغم التكرار')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['project'].queryset = selectable_projects(self)
+        self.fields['advance'].queryset = CashAdvance.objects.filter(status='posted').select_related('recipient', 'project')
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get('paid_from') == Expense.PAID_FROM_ADVANCE:
+            if not cleaned.get('advance'):
+                self.add_error('advance', 'اختر السلفة التي دُفعت منها المصاريف')
+        else:
+            cleaned['advance'] = None
+        return cleaned
+
+
+class BulkExpenseRowForm(forms.Form):
+    """One line of the bulk entry sheet. A completely empty line is skipped."""
+    date = forms.DateField(required=False, label='التاريخ',
+                           widget=forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}, format='%Y-%m-%d'))
+    receipt_number = forms.CharField(required=False, max_length=50, label='رقم الوصل',
+                                     widget=forms.TextInput(attrs={'class': 'form-input', 'inputmode': 'numeric',
+                                                                   'autocomplete': 'off'}))
+    description = forms.CharField(required=False, max_length=255, label='الوصف',
+                                  widget=forms.TextInput(attrs={'class': 'form-input', 'autocomplete': 'off'}))
+    account = forms.ModelChoiceField(queryset=Account.objects.none(), required=False, label='الحساب',
+                                     widget=forms.Select(attrs={'class': 'form-select'}))
+    amount = MoneyField(required=False, label='المبلغ', min_value=Decimal('0.01'))
+
+    def __init__(self, *args, account_queryset=None, account_choices=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['account'].queryset = account_queryset if account_queryset is not None else expense_accounts()
+        if account_choices is not None:
+            self.fields['account'].choices = account_choices
+
+    def is_blank(self):
+        data = getattr(self, 'cleaned_data', {})
+        return not any(data.get(f) for f in ('receipt_number', 'description', 'account', 'amount'))
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.is_blank():
+            return cleaned
+        for field, msg in (('description', 'أدخل الوصف'), ('account', 'اختر الحساب'), ('amount', 'أدخل المبلغ')):
+            if not cleaned.get(field) and field not in self.errors:
+                self.add_error(field, msg)
+        return cleaned
+
+
+class BaseBulkExpenseRowFormSet(forms.BaseFormSet):
+    def filled(self):
+        """(row number, cleaned_data) of the non-empty rows."""
+        return [(i + 1, f.cleaned_data) for i, f in enumerate(self.forms)
+                if getattr(f, 'cleaned_data', None) and not f.is_blank()]
+
+    def clean(self):
+        if any(self.errors):
+            return
+        if not self.filled():
+            raise forms.ValidationError('أدخل مصروفاً واحداً على الأقل')
+
+
+BULK_MAX_ROWS = 200
+BulkExpenseRowFormSet = forms.formset_factory(
+    BulkExpenseRowForm, formset=BaseBulkExpenseRowFormSet,
+    extra=5, max_num=BULK_MAX_ROWS, validate_max=True, absolute_max=BULK_MAX_ROWS,
+)

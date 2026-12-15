@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load erp_extras %}
 
 {% block title %}{{ entry.entry_number }}{% endblock %}
 {% block page_title %}قيد يومية: {{ entry.entry_number }}{% endblock %}
@@ -72,8 +73,8 @@
                     <td>{{ line.description|default:"-" }}</td>
                     <td>{{ line.partner.name|default:"-" }}</td>
                     <td>{{ line.project.code|default:"-" }}</td>
-                    <td class="money">{% if line.debit > 0 %}{{ line.debit }}{% endif %}</td>
-                    <td class="money">{% if line.credit > 0 %}{{ line.credit }}{% endif %}</td>
+                    <td class="money">{% if line.debit > 0 %}{{ line.debit|amount }}{% endif %}</td>
+                    <td class="money">{% if line.credit > 0 %}{{ line.credit|amount }}{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>

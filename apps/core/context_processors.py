@@ -6,6 +6,12 @@ def money(request):
     return {'money_decimals': money_decimals()}
 
 
+def brand(request):
+    """Company name and logo for the sidebar, login page and favicon."""
+    from apps.core.branding import brand as company_brand
+    return {'brand': company_brand()}
+
+
 def nav(request):
     """Which sidebar entries the current user may see."""
     user = getattr(request, 'user', None)

@@ -13,6 +13,7 @@ urlpatterns = [
 
     # PWA (service worker must live at the root to control the whole site)
     path('manifest.webmanifest', pwa.manifest, name='pwa_manifest'),
+    path('brand/icon-<int:size>.png', pwa.brand_icon, name='brand_icon'),
     path('sw.js', pwa.service_worker, name='pwa_sw'),
     path('offline/', pwa.offline, name='pwa_offline'),
     path('share/', pwa.share_target, name='pwa_share'),

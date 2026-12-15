@@ -15,6 +15,7 @@ from apps.accounting.models import Account
 from apps.core.money import money_decimals, parse_money
 
 from .models import Expense
+from apps.core.money import format_money
 
 ZERO = Decimal('0.00')
 
@@ -564,8 +565,8 @@ def create_imported(result, *, project, user, accounts_by_id, paid_from=Expense.
             result.errors.append('اختر السلفة التي دُفعت منها المصاريف')
         elif result.total > advance.remaining:
             result.errors.append(
-                f'إجمالي الصفوف المختارة ({result.total}) أكبر من المتبقي في السلفة '
-                f'{advance.advance_number} ({advance.remaining})')
+                f'إجمالي الصفوف المختارة ({format_money(result.total)}) أكبر من المتبقي في السلفة '
+                f'{advance.advance_number} ({format_money(advance.remaining)})')
     if not result.included:
         result.errors.append('لم يتم اختيار أي صف')
     if not result.ok:
@@ -727,3 +728,61 @@ def split_cost(*, user, date, account, description, total, shares, paid_from=Exp
             expense.save()
             created.append(expense)
     return ref, created
+
+
+# ---------------------------------------------------------------------------
+# Bulk entry: many expenses of one project typed in a grid at once
+# ---------------------------------------------------------------------------
+def bulk_duplicates(project, rows):
+    """
+    Row numbers that look like a receipt entered twice: same receipt number,
+    amount and date as an existing expense of the project, or as another row
+    of the same sheet. Returns {row_no: 'reason'}.
+    """
+    found = {}
+    seen = {}
+    for row_no, d in rows:
+        receipt = (d.get('receipt_number') or '').strip()
+        if not receipt:
+            continue
+        key = (receipt.lower(), d['amount'], d['date'])
+        if key in seen:
+            found[row_no] = f'مكرر مع السطر {seen[key]}'
+            continue
+        seen[key] = row_no
+        existing = list(find_duplicates(receipt, d['amount'], d['date'], project=project)[:3])
+        if existing:
+            found[row_no] = 'موجود مسبقاً: ' + '، '.join(e.expense_number for e in existing)
+    return found
+
+
+def create_bulk_expenses(*, user, project, paid_from, advance, rows):
+    """
+    `rows` is [(row_no, {'date', 'receipt_number', 'description', 'account',
+    'amount'})]. Creates one DRAFT expense per row, all or nothing. Raises
+    ValidationError naming the row when one is invalid.
+    """
+    from django.core.exceptions import ValidationError
+
+    total = sum((d['amount'] for _n, d in rows), Decimal('0'))
+    if paid_from == Expense.PAID_FROM_ADVANCE and advance is not None and total > advance.remaining:
+        raise ValidationError(
+            f'إجمالي المصاريف ({format_money(total)}) أكبر من المتبقي في السلفة '
+            f'{advance.advance_number} ({format_money(advance.remaining)})')
+    created = []
+    with transaction.atomic():
+        for row_no, d in rows:
+            expense = Expense(
+                date=d['date'], project=project, account=d['account'],
+                description=d['description'].strip(), receipt_number=(d.get('receipt_number') or '').strip(),
+                amount=d['amount'], amount_base=d['amount'],
+                paid_from=paid_from, advance=advance if paid_from == Expense.PAID_FROM_ADVANCE else None,
+                created_by=user, updated_by=user,
+            )
+            try:
+                expense.full_clean(exclude=['expense_number'])
+            except ValidationError as exc:
+                raise ValidationError(f'السطر {row_no}: ' + ' '.join(exc.messages))
+            expense.save()
+            created.append(expense)
+    return created

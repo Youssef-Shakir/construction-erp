@@ -24,11 +24,15 @@ from apps.core.attachments import attach_from_request
 from apps.core.money import format_money
 from apps.core.navigation import project_from_query, redirect_next, safe_next
 from apps.dashboard.review import open_rejection, resolve_rejections
-from apps.payments.services import shortfall_for, warn_negative_cash
+from apps.payments.services import cash_outflow, cash_shortfall, shortfall_for, warn_negative_cash
 from .models import Expense, ExpenseBatch, PaperReceipt
-from .forms import ExpenseForm, ExpenseImportForm, ExpenseSplitForm, ExpenseTransferForm, PaperReceiptForm
+from .forms import (
+    BulkExpenseHeaderForm, BulkExpenseRowFormSet, ExpenseForm, ExpenseImportForm, ExpenseSplitForm,
+    ExpenseTransferForm, PaperReceiptForm,
+)
 from .services import (
-    IMPORT_COLUMNS, ImportResult, ImportRow, apply_choices, create_imported, duplicate_ids,
+    IMPORT_COLUMNS, ImportResult, ImportRow, apply_choices, bulk_duplicates, create_bulk_expenses,
+    create_imported, duplicate_ids, grouped_account_choices,
     expense_accounts, export_expenses, find_duplicates, import_template, prepare_import, split_cost,
     totals as expense_totals,
 )
@@ -520,6 +524,55 @@ def receipt_create(request):
     return render(request, 'expenses/receipt_form.html', {
         'form': form,
         'title': 'تسجيل إيصال ورقي',
+    })
+
+
+@login_required
+def expense_bulk(request):
+    """
+    Many expenses of one project typed at once in a grid (one row per
+    receipt). Each row becomes a DRAFT expense; posting stays in review.
+    """
+    accounts = expense_accounts()
+    row_kwargs = {'account_queryset': accounts, 'account_choices': grouped_account_choices(request.user)}
+    duplicates = {}
+    if request.method == 'POST':
+        header = BulkExpenseHeaderForm(request.POST)
+        rows = BulkExpenseRowFormSet(request.POST, prefix='rows', form_kwargs=row_kwargs)
+        if header.is_valid() and rows.is_valid():
+            h = header.cleaned_data
+            filled = [(n, {**d, 'date': d.get('date') or h['date']}) for n, d in rows.filled()]
+            duplicates = bulk_duplicates(h['project'], filled)
+            if duplicates and not h.get('confirm_duplicate'):
+                header.add_error(None, 'بعض الأسطر تبدو مكررة (معلّمة في الجدول). تأكد منها أو احذفها، '
+                                       'ثم اختر "الحفظ رغم التكرار".')
+            else:
+                try:
+                    created = create_bulk_expenses(user=request.user, project=h['project'],
+                                                   paid_from=h['paid_from'], advance=h['advance'], rows=filled)
+                except ValidationError as exc:
+                    header.add_error(None, ' '.join(exc.messages))
+                else:
+                    total = sum(e.amount for e in created)
+                    messages.success(request, f'تم إنشاء {len(created)} مصروف كمسودات بمجموع {format_money(total)}')
+                    code, _amount = cash_outflow(created[0])
+                    shortfall = cash_shortfall(code, total) if code else None
+                    if shortfall:
+                        messages.warning(
+                            request,
+                            f'تنبيه: رصيد {shortfall["name"]} الحالي {format_money(shortfall["balance"])} '
+                            f'وسيصبح {format_money(shortfall["after"])} بعد ترحيل هذه المصاريف.')
+                    if h['project']:
+                        return redirect_next(request, 'projects:detail', pk=h['project'].pk)
+                    return redirect(reverse('expenses:list') + '?status=draft')
+    else:
+        project = project_from_query(request)
+        header = BulkExpenseHeaderForm(initial={'project': project, 'date': timezone.localdate(),
+                                                'paid_from': Expense.PAID_FROM_CASH})
+        rows = BulkExpenseRowFormSet(prefix='rows', form_kwargs=row_kwargs)
+    return render(request, 'expenses/expense_bulk.html', {
+        'header': header, 'rows': rows, 'duplicates': duplicates,
+        'max_rows': rows.max_num, 'cancel_url': safe_next(request),
     })
 
 

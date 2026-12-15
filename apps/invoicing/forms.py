@@ -4,7 +4,7 @@ Forms for invoicing app.
 from django import forms
 from .models import Invoice, Bill
 from apps.core.models import Partner
-from apps.core.forms import enable_quick_create
+from apps.core.forms import MoneyInput, enable_quick_create
 from apps.projects.models import Project
 from apps.projects.forms import selectable_projects
 from apps.accounting.models import Account
@@ -21,7 +21,7 @@ class InvoiceForm(forms.ModelForm):
             'customer': forms.Select(attrs={'class': 'form-select'}),
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'due_date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
-            'amount': forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01', 'min': '0.01'}),
+            'amount': MoneyInput(),
             'description': forms.Textarea(attrs={'class': 'form-input', 'rows': 2}),
         }
 
@@ -48,7 +48,7 @@ class BillForm(forms.ModelForm):
             'date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'due_date': forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
             'vendor_reference': forms.TextInput(attrs={'class': 'form-input'}),
-            'amount': forms.NumberInput(attrs={'class': 'form-input money', 'step': '0.01', 'min': '0.01'}),
+            'amount': MoneyInput(),
             'description': forms.Textarea(attrs={'class': 'form-input', 'rows': 2}),
         }
 

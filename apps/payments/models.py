@@ -18,6 +18,7 @@ from apps.core.models import AuditMixin, Partner
 from apps.core.sequences import next_document_number
 from apps.accounting.models import Journal, JournalEntry, Account
 from apps.accounting.posting import create_journal_entry, reverse_entry, PostingError, locked_document
+from apps.core.money import format_money
 
 
 CASH_BANK_CODES = ('1000', '1010')
@@ -251,7 +252,7 @@ class PaymentAllocation(models.Model):
         verbose_name_plural = 'تخصيصات المدفوعات'
 
     def __str__(self):
-        return f'{self.payment.payment_number} -> {self.amount}'
+        return f'{self.payment.payment_number} -> {format_money(self.amount)}'
 
     def clean(self):
         if self.amount <= 0:
@@ -330,7 +331,7 @@ class OwnerFunding(AuditMixin, models.Model):
         ordering = ['-date', '-funding_number']
 
     def __str__(self):
-        return f'{self.funding_number} - {self.amount}'
+        return f'{self.funding_number} - {format_money(self.amount)}'
 
     def save(self, *args, **kwargs):
         if not self.funding_number:

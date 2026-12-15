@@ -56,3 +56,7 @@ scans/
 logs/
 backups/
 .update.lock
+
+# Local .env backups (contain secrets)
+.env.bak*
+.env.*.bak
